@@ -1,0 +1,28 @@
+services:
+  tests:
+    image: glorpcat-app:dev
+
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+
+    working_dir: /workspace
+
+    environment:
+      PYTHONPATH: /workspace/src
+      PYTHONDONTWRITEBYTECODE: "1"
+      GLORPCAT_DATA_DIR: /tmp/glorpcat-test-data
+
+    volumes:
+      - .:/workspace:ro
+
+    entrypoint:
+      - python3
+      - -m
+      - pytest
+      - -p
+      - no:cacheprovider
+
+    command:
+      - tests
+      - -v

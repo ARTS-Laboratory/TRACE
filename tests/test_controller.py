@@ -12,26 +12,54 @@ spec.loader.exec_module(c)
 
 def test_lease_and_release():
     calls = []
-    c.healthy = lambda url: False if not calls else True
-    c.compose = lambda *args, **kwargs: calls.append(args)
-    lease = c.ensure_running('media')
-    assert len(calls) == 1
-    assert c.touch('media', lease)
-    assert c.release('media', lease)
-    assert c.STATE['media']['idle_since'] is not None
-    assert not c.release('media', lease)
+
+    c.healthy = lambda url: bool(calls)
+    c.gateway = lambda *args, **kwargs: calls.append(args)
+
+    lease = c.ensure_running("media")
+
+    assert calls == [("media", "start")]
+    assert c.touch("media", lease)
+    assert c.release("media", lease)
+    assert c.STATE["media"]["idle_since"] is not None
+    assert not c.release("media", lease)
 
 def test_concurrent_single_start():
     calls = []
-    c.healthy = lambda url: bool(calls)
-    c.compose = lambda *args, **kwargs: calls.append(args)
+
+    def healthy(url):
+        if "surya:" in url:
+            return ("surya", "start") in calls
+
+        if "marker:" in url:
+            return ("marker", "start") in calls
+
+        return False
+
+    c.healthy = healthy
+    c.gateway = lambda *args, **kwargs: calls.append(args)
+
     ids = []
-    threads = [threading.Thread(target=lambda: ids.append(c.ensure_running('parsing'))) for _ in range(4)]
-    for t in threads: t.start()
-    for t in threads: t.join()
-    assert len(calls) == 1
+
+    threads = [
+        threading.Thread(
+            target=lambda: ids.append(c.ensure_running("parsing"))
+        )
+        for _ in range(4)
+    ]
+
+    for t in threads:
+        t.start()
+
+    for t in threads:
+        t.join()
+
+    assert calls == [("surya", "start"), ("marker", "start")]
+    assert len(ids) == 4
     assert len(set(ids)) == 4
-    for lease in ids: c.release('parsing', lease)
+
+    for lease in ids:
+        assert c.release("parsing", lease)
 
 if __name__ == '__main__':
     test_lease_and_release()
