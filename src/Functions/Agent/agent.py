@@ -1,6 +1,7 @@
 import json
 from copy import deepcopy
 
+from Functions.Agent.executionContext import ExecutionContext, create_agent_context
 from Functions.Agent.streaming import streamResponse
 from Functions.responseStats import ResponseStats
 from Skills.provenance import collect_skill_context
@@ -22,12 +23,22 @@ class Agent:
         attachments=None,
         on_event=None,
         assistant_message_id=None,
+        execution_context: ExecutionContext | None = None,
         record_event=None,
     ):
         stats = ResponseStats()
         stats.set_model(self.model_manager.info)
         self.conversation.add_user(user_input, attachments)
         model_iteration = 0
+        
+        if execution_context is not None:
+            agent_context = create_agent_context(
+                execution_context, agent_id="glorp-cat-agent"
+            )
+        else: 
+            agent_context = None
+            
+        print("AGENT CONTEXT", agent_context) #temporary debug
 
         while True:
             visual_created = False

@@ -782,12 +782,13 @@ async def handle_chat(websocket: WebSocket, data):
                 on_event=send_event,
                 assistant_message_id=assistant_message_id,
                 record_event=record_event,
+                execution_context=root_context,
             )
         finally:
             if agent.tool_manager.tools.get("create_visual") is visual_tool:
                 del agent.tool_manager.tools["create_visual"]
 
-        print("CHAT END", conversation_id)
+        print("CHAT END", conversation_id) #temporary debug
 
         database.update_message(
             message_id=assistant_message_id,
