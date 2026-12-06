@@ -100,6 +100,9 @@ class Agent:
                             event_type="span_started",
                             span_type="model_iteration",
                         )
+                        
+                        model_event["data"]["model_name"] = model_name
+                        model_event["data"]["model_iteration"] = model_iteration
 
                         if record_event:
                             record_event(deepcopy(model_event))
@@ -148,6 +151,9 @@ class Agent:
                                 event_type="span_cancelled",
                                 span_type="model_iteration",
                             )
+                            
+                            model_event["data"]["model_name"] = model_name
+                            model_event["data"]["model_iteration"] = model_iteration
 
                             if record_event:
                                 record_event(deepcopy(model_event))
@@ -177,6 +183,9 @@ class Agent:
                                 event_type="span_failed",
                                 span_type="model_iteration",
                             )
+                            
+                            model_event["data"]["model_name"] = model_name
+                            model_event["data"]["model_iteration"] = model_iteration
 
                             if record_event:
                                 record_event(deepcopy(model_event))
