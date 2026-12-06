@@ -1,7 +1,7 @@
 import json
 from copy import deepcopy
 
-from Functions.Agent.executionContext import ExecutionContext, create_agent_context
+from Functions.Agent.executionContext import ExecutionContext, create_agent_context, create_span_event
 from Functions.Agent.streaming import streamResponse
 from Functions.responseStats import ResponseStats
 from Skills.provenance import collect_skill_context
@@ -35,6 +35,13 @@ class Agent:
             agent_context = create_agent_context(
                 execution_context, agent_id="glorp-cat-agent"
             )
+            
+            agent_event = create_span_event(context=agent_context, event_type="span_started", span_type="agent")
+            if record_event:
+                record_event(deepcopy(agent_event))
+            if on_event:
+                await on_event(deepcopy(agent_event))
+
         else: 
             agent_context = None
             
@@ -161,5 +168,13 @@ class Agent:
             await on_event(deepcopy(response_stats))
 
         stats.print_stats()
+        
+        if agent_context is not None:
+            agent_event = create_span_event(context=agent_context, event_type="span_completed", span_type="agent")
+            
+            if record_event:
+                record_event(deepcopy(agent_event))
+            if on_event:
+                await on_event(deepcopy(agent_event))
 
         return {"content": assistant["content"], "thinking": assistant["thinking"]}
