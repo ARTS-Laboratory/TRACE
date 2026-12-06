@@ -115,13 +115,15 @@ class Agent:
                         on_event=on_event,
                         conversation_id=self.conversation_id,
                     )
-
-                    if model_context is not None:
+                    
+                    if model_context is not None:                        
                         model_event = create_span_event(
                             context=model_context,
                             event_type="span_completed",
                             span_type="model_iteration",
                         )
+                        
+                        model_event["data"]["statistics"] = stats.iteration_to_dict()
 
                         if record_event:
                             record_event(deepcopy(model_event))

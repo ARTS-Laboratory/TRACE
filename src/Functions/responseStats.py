@@ -69,6 +69,39 @@ class ResponseStats:
 
     def stat(self, label, value):
         print(f"{TAB}{label:<{TOOL_WIDTH}}{value}")
+        
+    def iteration_to_dict(self) -> dict:
+        if self.model.context_length > 0:
+            context_usage = (
+                (self.prompt_tokens + 1) /
+                self.model.context_length
+            ) * 100
+        else:
+            context_usage = None
+        
+        return {
+            "model": {
+                "context_length": self.model.context_length,
+                "context_used": self.prompt_tokens,
+                "context_usage": context_usage,
+            },
+            "tokens": {
+                "prompt": self.prompt_tokens,
+                "prompt_processed": self.prompt_processed_tokens,
+                "cached": self.cached_tokens,
+                "generated": self.generated_tokens,
+            },
+            "speed": {
+                "prompt": self.prompt_speed,
+                "generation": self.generation_speed
+            },
+            "timing": {
+                "load": self.load_time,
+                "thinking": self.thinking_time,
+                "generation": self.response_time,
+                "model_total": self.model_time
+            }
+        }
 
     def to_dict(self):
         if self.model.context_length > 0:
@@ -155,3 +188,5 @@ class ResponseStats:
         self.stat("Overall Total", f"{self.total_time:.2f} s")
 
         print("=" * 50 + RESET)
+        
+    
