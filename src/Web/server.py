@@ -33,6 +33,7 @@ from Functions.RAG.worker import IngestionWorker
 from Functions.Storage.database import Database
 from Functions.Tools.createVisual import CreateVisual
 from Functions.Visuals.schemas import ChecklistSpec, ChecklistState
+from Functions.Agent.executionContext import create_root_context
 
 runtime = None
 database = None
@@ -760,6 +761,13 @@ async def handle_chat(websocket: WebSocket, data):
         assistant_message_id = database.add_message(
             conversation_id=conversation_id, role="assistant", content="", thinking=""
         )
+        
+        root_context = create_root_context(
+            conversation_id=conversation_id, assistant_message_id=assistant_message_id
+        )
+        
+        print("ROOT CONTEXT", root_context)
+        
         record_event = database.add_execution_event
 
         visual_tool = CreateVisual(on_create_visual=on_create_visual)

@@ -8,7 +8,7 @@ class ExecutionContext:
     assistant_message_id: int | None
     job_id: str
     agent_id: str | None
-    agent_invocation_id: str
+    agent_invocation_id: str | None
     span_id: str
     parent_span_id: str | None
 

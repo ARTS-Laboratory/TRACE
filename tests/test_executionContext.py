@@ -7,6 +7,7 @@ from Functions.Agent.executionContext import (
     ExecutionContext,
     create_child_context,
     create_root_context,
+    create_agent_context
 )
 
 
@@ -90,6 +91,28 @@ class TestExecutionContext(unittest.TestCase):
 
         self.assertEqual(child_1.parent_span_id, child_2.parent_span_id)
         self.assertNotEqual(child_1.span_id, child_2.span_id)
+        
+    def test_agent_context_creation(self):
+        root_context_1 = deepcopy(self.root_context_1)
+        
+        agent_context_1 = create_agent_context(root_context_1, agent_id="test_agent")
+        agent_context_2 = create_agent_context(self.root_context_2, agent_id="test_agent")
+        
+        self.assertEqual(agent_context_1.job_id, root_context_1.job_id)
+        self.assertEqual(agent_context_1.conversation_id, root_context_1.conversation_id)
+        self.assertEqual(agent_context_1.assistant_message_id, root_context_1.assistant_message_id)
+        
+        self.assertEqual(agent_context_1.agent_id, "test_agent")
+        self.assertNotEqual(agent_context_1.span_id, root_context_1.span_id)
+        self.assertEqual(agent_context_1.agent_invocation_id, agent_context_1.span_id)
+        self.assertEqual(agent_context_1.parent_span_id, root_context_1.span_id)
+        self.assertEqual(root_context_1, self.root_context_1)
+        self.assertNotEqual(agent_context_1.span_id, agent_context_2.span_id)
+        
+        self.assertIsInstance(agent_context_1.agent_id, str)
+        self.assertIsInstance(agent_context_1.span_id, str)
+        self.assertIsInstance(agent_context_1.agent_invocation_id, str)
+        self.assertIsInstance(agent_context_1.parent_span_id, str)
 
 
 if __name__ == "__main__":
