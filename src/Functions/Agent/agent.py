@@ -2,7 +2,7 @@ import asyncio
 import json
 from copy import deepcopy
 
-from Functions.Agent.executionContext import ExecutionContext, create_agent_context, create_span_event
+from Functions.Agent.executionContext import ExecutionContext, create_agent_context, create_span_event, create_child_context
 from Functions.Agent.streaming import streamResponse
 from Functions.responseStats import ResponseStats
 from Skills.provenance import collect_skill_context
@@ -42,7 +42,7 @@ class Agent:
                     execution_context, agent_id="glorp-cat-agent"
                 )
                 
-                agent_event = create_span_event(context=agent_context, event_type="span_started", span_type="agent")
+                agent_event = create_span_event(context=agent_context, event_type="agent_span_started", span_type="agent")
                 if record_event:
                     record_event(deepcopy(agent_event))
                     
@@ -54,7 +54,7 @@ class Agent:
             else: 
                 agent_context = None
                 
-            print("AGENT CONTEXT", agent_context) #temporary debug
+            #print("AGENT CONTEXT", agent_context) #temporary debug
 
             while True:
                 visual_created = False
@@ -84,6 +84,11 @@ class Agent:
 
                 skill_context = collect_skill_context(model_messages)
                 model_iteration += 1
+                
+                if execution_context is not None:
+                    model_context = create_child_context(agent_context)
+                    
+                    print("MODEL CONTEXT", model_context)
 
                 assistant = await streamResponse(
                     model_messages,
@@ -179,7 +184,7 @@ class Agent:
             stats.print_stats()
             
             if agent_context is not None:
-                agent_event = create_span_event(context=agent_context, event_type="span_completed", span_type="agent")
+                agent_event = create_span_event(context=agent_context, event_type="agent_span_completed", span_type="agent")
                 
                 if record_event:
                     record_event(deepcopy(agent_event))
@@ -196,7 +201,7 @@ class Agent:
                 if agent_started and not agent_terminated and agent_context is not None:
                     event = create_span_event(
                         context=agent_context,
-                        event_type="span_cancelled",
+                        event_type="agent_span_cancelled",
                         span_type="agent",
                     )
 
@@ -221,7 +226,7 @@ class Agent:
                 if agent_started and not agent_terminated and agent_context is not None:
                     event = create_span_event(
                         context=agent_context,
-                        event_type="span_failed",
+                        event_type="agent_span_failed",
                         span_type="agent",
                     )
 

@@ -771,9 +771,9 @@ async def handle_chat(websocket: WebSocket, data):
             conversation_id=conversation_id, assistant_message_id=assistant_message_id
         )
         
-        event = create_span_event(context=root_context, event_type="span_started", span_type="job")
+        event = create_span_event(context=root_context, event_type="server_span_started", span_type="job")
         
-        print("ROOT CONTEXT", root_context)
+        #print("ROOT CONTEXT", root_context)
         
         record_event = database.add_execution_event
         record_event(deepcopy(event))
@@ -808,7 +808,7 @@ async def handle_chat(websocket: WebSocket, data):
             thinking=assistant["thinking"],
         )
         
-        event = create_span_event(context=root_context, event_type="span_completed", span_type="job")
+        event = create_span_event(context=root_context, event_type="server_span_completed", span_type="job")
         record_event(deepcopy(event))
         
         job_terminated = True
@@ -821,7 +821,7 @@ async def handle_chat(websocket: WebSocket, data):
         if job_started and not job_terminated:
             event = create_span_event(
                 context=root_context,
-                event_type="span_interrupted",
+                event_type="server_span_interrupted",
                 span_type="job",
             )
 
@@ -832,7 +832,7 @@ async def handle_chat(websocket: WebSocket, data):
         if job_started and not job_terminated:
             event = create_span_event(
                 context=root_context,
-                event_type="span_failed",
+                event_type="server_span_failed",
                 span_type="job",
             )
 
@@ -853,7 +853,7 @@ async def handle_chat(websocket: WebSocket, data):
         if job_started and not job_terminated:
             event = create_span_event(
                 context=root_context,
-                event_type="span_cancelled",
+                event_type="server_span_cancelled",
                 span_type="job",
             )
 
