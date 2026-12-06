@@ -599,6 +599,27 @@ function createTimelineEntry(entry) {
         icon.textContent = "•";
 
         switch (entry.type) {
+            case "span_started":
+            case "span_completed":
+            case "span_failed":
+            case "span_cancelled":
+            case "span_interrupted": {
+                const spanLabels = {
+                    job: "Job",
+                    agent: "Agent",
+                    model_iteration: "Model iteration"
+                };
+
+                const spanLabel =
+                    spanLabels[entry.data.span_type] ?? "Span";
+
+                const status = entry.type.replace("span_", "");
+
+                name.textContent = `${spanLabel} ${status}`;
+                meta.textContent = `Event ${entry.id}`;
+
+                break;
+            }
             case "model_response_context":
                 name.textContent =
                     `Model iteration ${entry.data.model_iteration ?? "?"}`;
@@ -690,6 +711,11 @@ const TRACE_REFRESH_EVENTS = new Set([
     "tool_failed",
     "tool_cancelled",
     "tool_interrupted",
+    "span_started",
+    "span_completed",
+    "span_failed",
+    "span_cancelled",
+    "span_interrupted",
     "model_response_context",
     "response_stats",
     "done"

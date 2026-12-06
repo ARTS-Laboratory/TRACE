@@ -42,7 +42,7 @@ class Agent:
                     execution_context, agent_id="glorp-cat-agent"
                 )
                 
-                agent_event = create_span_event(context=agent_context, event_type="agent_span_started", span_type="agent")
+                agent_event = create_span_event(context=agent_context, event_type="span_started", span_type="agent")
                 if record_event:
                     record_event(deepcopy(agent_event))
                     
@@ -85,19 +85,110 @@ class Agent:
                 skill_context = collect_skill_context(model_messages)
                 model_iteration += 1
                 
-                if execution_context is not None:
+                model_context = None
+                model_started = False
+                model_terminated = False
+
+                if agent_context is not None:
                     model_context = create_child_context(agent_context)
-                    
-                    print("MODEL CONTEXT", model_context)
 
-                assistant = await streamResponse(
-                    model_messages,
-                    self.tool_manager,
-                    stats,
-                    on_event=on_event,
-                    conversation_id=self.conversation_id,
-                )
+                try:
+                    if model_context is not None:
+                        model_event = create_span_event(
+                            context=model_context,
+                            event_type="span_started",
+                            span_type="model_iteration",
+                        )
 
+                        if record_event:
+                            record_event(deepcopy(model_event))
+
+                        model_started = True
+
+                        if on_event:
+                            await on_event(deepcopy(model_event))
+
+                    assistant = await streamResponse(
+                        model_messages,
+                        self.tool_manager,
+                        stats,
+                        on_event=on_event,
+                        conversation_id=self.conversation_id,
+                    )
+
+                    if model_context is not None:
+                        model_event = create_span_event(
+                            context=model_context,
+                            event_type="span_completed",
+                            span_type="model_iteration",
+                        )
+
+                        if record_event:
+                            record_event(deepcopy(model_event))
+
+                        model_terminated = True
+
+                        if on_event:
+                            await on_event(deepcopy(model_event))
+
+                except asyncio.CancelledError:
+                    try:
+                        if (
+                            model_started
+                            and not model_terminated
+                            and model_context is not None
+                        ):
+                            model_event = create_span_event(
+                                context=model_context,
+                                event_type="span_cancelled",
+                                span_type="model_iteration",
+                            )
+
+                            if record_event:
+                                record_event(deepcopy(model_event))
+
+                            model_terminated = True
+
+                            if on_event:
+                                await on_event(deepcopy(model_event))
+
+                    except (Exception, asyncio.CancelledError) as error:
+                        print(
+                            f"Failed to emit model cancellation event: {error}",
+                            flush=True,
+                        )
+
+                    raise
+
+                except Exception:
+                    try:
+                        if (
+                            model_started
+                            and not model_terminated
+                            and model_context is not None
+                        ):
+                            model_event = create_span_event(
+                                context=model_context,
+                                event_type="span_failed",
+                                span_type="model_iteration",
+                            )
+
+                            if record_event:
+                                record_event(deepcopy(model_event))
+
+                            model_terminated = True
+
+                            if on_event:
+                                await on_event(deepcopy(model_event))
+
+                    except (Exception, asyncio.CancelledError) as error:
+                        print(
+                            f"Failed to emit model failure event: {error}",
+                            flush=True,
+                        )
+
+                    raise
+                
                 context_event = {
                     "type": "model_response_context",
                     "conversation_id": self.conversation_id,
@@ -184,7 +275,7 @@ class Agent:
             stats.print_stats()
             
             if agent_context is not None:
-                agent_event = create_span_event(context=agent_context, event_type="agent_span_completed", span_type="agent")
+                agent_event = create_span_event(context=agent_context, event_type="span_completed", span_type="agent")
                 
                 if record_event:
                     record_event(deepcopy(agent_event))
@@ -201,7 +292,7 @@ class Agent:
                 if agent_started and not agent_terminated and agent_context is not None:
                     event = create_span_event(
                         context=agent_context,
-                        event_type="agent_span_cancelled",
+                        event_type="span_cancelled",
                         span_type="agent",
                     )
 
@@ -226,7 +317,7 @@ class Agent:
                 if agent_started and not agent_terminated and agent_context is not None:
                     event = create_span_event(
                         context=agent_context,
-                        event_type="agent_span_failed",
+                        event_type="span_failed",
                         span_type="agent",
                     )
 
