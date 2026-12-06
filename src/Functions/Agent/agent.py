@@ -85,6 +85,7 @@ class Agent:
                 skill_context = collect_skill_context(model_messages)
                 model_iteration += 1
                 
+                model_name = self.model_manager.info.name
                 model_context = None
                 model_started = False
                 model_terminated = False
@@ -124,6 +125,8 @@ class Agent:
                         )
                         
                         model_event["data"]["statistics"] = stats.iteration_to_dict()
+                        model_event["data"]["model_name"] = model_name
+                        model_event["data"]["model_iteration"] = model_iteration
 
                         if record_event:
                             record_event(deepcopy(model_event))
