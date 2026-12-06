@@ -647,6 +647,10 @@ async def get_conversation_skills(conversation_id: int):
 
 async def handle_chat(websocket: WebSocket, data):
     conversation_id = data["conversation_id"]
+    
+    root_context = None
+    job_started = False
+    job_terminated = False
 
     try:
         message = data["message"]
@@ -772,8 +776,10 @@ async def handle_chat(websocket: WebSocket, data):
         print("ROOT CONTEXT", root_context)
         
         record_event = database.add_execution_event
-        
         record_event(deepcopy(event))
+        
+        job_started = True
+
         await send_event(deepcopy(event))
 
         visual_tool = CreateVisual(on_create_visual=on_create_visual)
@@ -804,26 +810,67 @@ async def handle_chat(websocket: WebSocket, data):
         
         event = create_span_event(context=root_context, event_type="span_completed", span_type="job")
         record_event(deepcopy(event))
+        
+        job_terminated = True
+        
         await send_event(deepcopy(event))
         
         await websocket.send_json({"type": "done", "conversation_id": conversation_id})
 
     except WebSocketDisconnect:
-        pass
+        if job_started and not job_terminated:
+            event = create_span_event(
+                context=root_context,
+                event_type="span_interrupted",
+                span_type="job",
+            )
+
+            record_event(deepcopy(event))
+            job_terminated = True
 
     except Exception as e:
+        if job_started and not job_terminated:
+            event = create_span_event(
+                context=root_context,
+                event_type="span_failed",
+                span_type="job",
+            )
+
+            record_event(deepcopy(event))
+            job_terminated = True
+
+            await send_event(deepcopy(event))
+
         try:
-            await websocket.send_json({"type": "error", "data": str(e)})
+            await websocket.send_json({
+                "type": "error",
+                "data": str(e),
+            })
         except WebSocketDisconnect:
             pass
 
     except asyncio.CancelledError:
-        try:
-            await websocket.send_json(
-                {"type": "cancelled", "conversation_id": conversation_id}
+        if job_started and not job_terminated:
+            event = create_span_event(
+                context=root_context,
+                event_type="span_cancelled",
+                span_type="job",
             )
+
+            record_event(deepcopy(event))
+            job_terminated = True
+
+            await send_event(deepcopy(event))
+
+        try:
+            await websocket.send_json({
+                "type": "cancelled",
+                "conversation_id": conversation_id,
+            })
         except WebSocketDisconnect:
             pass
+
+        raise
 
     finally:
         current_task = asyncio.current_task()
