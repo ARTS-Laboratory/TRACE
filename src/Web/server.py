@@ -1,4 +1,5 @@
 import asyncio
+from copy import deepcopy
 import json
 import shutil
 import uuid
@@ -33,7 +34,7 @@ from Functions.RAG.worker import IngestionWorker
 from Functions.Storage.database import Database
 from Functions.Tools.createVisual import CreateVisual
 from Functions.Visuals.schemas import ChecklistSpec, ChecklistState
-from Functions.Agent.executionContext import create_root_context
+from Functions.Agent.executionContext import create_root_context, create_span_event
 
 runtime = None
 database = None
@@ -766,9 +767,14 @@ async def handle_chat(websocket: WebSocket, data):
             conversation_id=conversation_id, assistant_message_id=assistant_message_id
         )
         
+        event = create_span_event(context=root_context, event_type="span_started", span_type="job")
+        
         print("ROOT CONTEXT", root_context)
         
         record_event = database.add_execution_event
+        
+        record_event(deepcopy(event))
+        await send_event(deepcopy(event))
 
         visual_tool = CreateVisual(on_create_visual=on_create_visual)
         agent.tool_manager.register(visual_tool)
@@ -795,7 +801,11 @@ async def handle_chat(websocket: WebSocket, data):
             content=response_text,
             thinking=assistant["thinking"],
         )
-
+        
+        event = create_span_event(context=root_context, event_type="span_completed", span_type="job")
+        record_event(deepcopy(event))
+        await send_event(deepcopy(event))
+        
         await websocket.send_json({"type": "done", "conversation_id": conversation_id})
 
     except WebSocketDisconnect:
