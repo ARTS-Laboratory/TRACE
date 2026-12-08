@@ -1,4 +1,8 @@
-# Traceable Retrieval and Citation Engine (TRACE)​
+<img align="right" src="media/PERCH-logo.png" alt="DOVE logo" width="180"/>
+
+<h1>TRACE: Traceable Retrieval and Citation Engine<br><br></h1>
+
+The PERCH Project focuses on the autonomous deployment and recovery of payloads on structures using UAVs.​
 
 > A local, multi-model AI agent with a browser-based interface, built to
 > keep capable AI workflows on your own hardware.
