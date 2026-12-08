@@ -1,4 +1,4 @@
-<img align="right" src="media/PERCH-logo.png" alt="DOVE logo" width="180"/>
+<img align="right" src="media/Happy fuzzy green alien cat.png" alt="DOVE logo" width="180"/>
 
 <h1>TRACE: Traceable Retrieval and Citation Engine<br><br></h1>
 
