@@ -278,3 +278,40 @@ Running locally gives you more control over your data, your models, and
 your workflow. Glorp-Cat is not trying to replace every cloud model; it
 is built to make local AI useful enough to handle the work that should
 stay on your machine.
+
+
+## Licensing and Citation
+
+This work is licensed under a Creative Commons Attribution-ShareAlike 4.0 International License [cc-by-sa 4.0].
+
+[![License: CC BY-SA 4.0](https://img.shields.io/badge/License-CC_BY--SA_4.0-lightgrey.svg)](https://creativecommons.org/licenses/by-sa/4.0/)
+
+
+Cite this data as: 
+
+#### Bibtex
+
+@Misc{ARTSLabTraceableRetrievalCitation,    
+  author = {ARTS-Lab},  
+  howpublished = {GitHub},  
+  title  = {Traceable Retrieval and Citation Engine {TRACE}},  
+  groups = {ARTS-Lab},    
+  url    = {https://github.com/ARTS-Laboratory/TRACE},   
+  note  = {Accessed: Month dd, yyyy},   
+}
+
+<p align="center">
+<img src="media/QR-code.png" alt="drawing" width="200"/>
+</p>
+<p align="center">
+QR code for repo.
+</p>
+
+
+
+
+
+
+
+
+
