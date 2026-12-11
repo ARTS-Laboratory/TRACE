@@ -1,9 +1,9 @@
 import asyncio
-from copy import deepcopy
 import json
 import shutil
 import uuid
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from pathlib import Path
 from typing import Literal
 from urllib.error import HTTPError, URLError
@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from Functions.Agent.executionContext import create_root_context, create_span_event
 from Functions.Agent.factory import create_runtime
 from Functions.Conversation.manager import ConversationManager
 from Functions.Model.config import DATA_PATH
@@ -34,7 +35,6 @@ from Functions.RAG.worker import IngestionWorker
 from Functions.Storage.database import Database
 from Functions.Tools.createVisual import CreateVisual
 from Functions.Visuals.schemas import ChecklistSpec, ChecklistState
-from Functions.Agent.executionContext import create_root_context, create_span_event
 
 runtime = None
 database = None
@@ -647,7 +647,7 @@ async def get_conversation_skills(conversation_id: int):
 
 async def handle_chat(websocket: WebSocket, data):
     conversation_id = data["conversation_id"]
-    
+
     root_context = None
     job_started = False
     job_terminated = False
@@ -766,18 +766,20 @@ async def handle_chat(websocket: WebSocket, data):
         assistant_message_id = database.add_message(
             conversation_id=conversation_id, role="assistant", content="", thinking=""
         )
-        
+
         root_context = create_root_context(
             conversation_id=conversation_id, assistant_message_id=assistant_message_id
         )
-        
-        event = create_span_event(context=root_context, event_type="span_started", span_type="job")
-        
-        #print("ROOT CONTEXT", root_context)
-        
+
+        event = create_span_event(
+            context=root_context, event_type="span_started", span_type="job"
+        )
+
+        # print("ROOT CONTEXT", root_context)
+
         record_event = database.add_execution_event
         record_event(deepcopy(event))
-        
+
         job_started = True
 
         await send_event(deepcopy(event))
@@ -800,21 +802,23 @@ async def handle_chat(websocket: WebSocket, data):
             if agent.tool_manager.tools.get("create_visual") is visual_tool:
                 del agent.tool_manager.tools["create_visual"]
 
-        print("CHAT END", conversation_id) #temporary debug
+        print("CHAT END", conversation_id)  # temporary debug
 
         database.update_message(
             message_id=assistant_message_id,
             content=response_text,
             thinking=assistant["thinking"],
         )
-        
-        event = create_span_event(context=root_context, event_type="span_completed", span_type="job")
+
+        event = create_span_event(
+            context=root_context, event_type="span_completed", span_type="job"
+        )
         record_event(deepcopy(event))
-        
+
         job_terminated = True
-        
+
         await send_event(deepcopy(event))
-        
+
         await websocket.send_json({"type": "done", "conversation_id": conversation_id})
 
     except WebSocketDisconnect:
@@ -842,10 +846,12 @@ async def handle_chat(websocket: WebSocket, data):
             await send_event(deepcopy(event))
 
         try:
-            await websocket.send_json({
-                "type": "error",
-                "data": str(e),
-            })
+            await websocket.send_json(
+                {
+                    "type": "error",
+                    "data": str(e),
+                }
+            )
         except WebSocketDisconnect:
             pass
 
@@ -863,10 +869,12 @@ async def handle_chat(websocket: WebSocket, data):
             await send_event(deepcopy(event))
 
         try:
-            await websocket.send_json({
-                "type": "cancelled",
-                "conversation_id": conversation_id,
-            })
+            await websocket.send_json(
+                {
+                    "type": "cancelled",
+                    "conversation_id": conversation_id,
+                }
+            )
         except WebSocketDisconnect:
             pass
 
