@@ -6,10 +6,9 @@ import pkgutil
 import time
 from copy import deepcopy
 
-from executionContext import ExecutionContext, create_child_context
-
 import Functions.Tools
 from Functions.Agent.eventSanitizer import sanitize_events
+from Functions.Agent.executionContext import ExecutionContext, create_child_context
 from Functions.tool import Tool
 
 BLUE_GREY = "\033[38;2;120;140;170m"
