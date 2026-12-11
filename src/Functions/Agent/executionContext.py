@@ -1,7 +1,7 @@
 from dataclasses import dataclass, replace
-from uuid import uuid4
 from datetime import datetime, timezone
-from dataclasses import asdict
+from uuid import uuid4
+
 
 @dataclass(frozen=True)
 class ExecutionContext:
@@ -55,14 +55,12 @@ def create_agent_context(parent: ExecutionContext, agent_id: str) -> ExecutionCo
         agent_invocation_id=child.span_id,
     )
 
+
 def create_span_event(
-    context: ExecutionContext,
-    event_type: str,
-    span_type: str
+    context: ExecutionContext, event_type: str, span_type: str
 ) -> dict:
     time = datetime.now(timezone.utc).isoformat()
 
-    
     return {
         "type": event_type,
         "conversation_id": context.conversation_id,

@@ -5,6 +5,8 @@ import json
 import pkgutil
 import time
 from copy import deepcopy
+from dataclasses import asdict
+from datetime import datetime, timezone
 
 import Functions.Tools
 from Functions.Agent.eventSanitizer import sanitize_events
@@ -90,6 +92,17 @@ class ToolManager:
                     ),
                 },
             }
+
+            if tool_context is not None:
+                timestamp = datetime.now(timezone.utc).isoformat()
+                tool_context_dict = asdict(tool_context)
+
+                del tool_context_dict["conversation_id"]
+                del tool_context_dict["assistant_message_id"]
+
+                event["data"]["span_type"] = "tool_execution"
+                event["data"].update(tool_context_dict)
+                event["data"]["timestamp"] = timestamp
 
             sanitized_event = sanitize_events(events=event)
 
