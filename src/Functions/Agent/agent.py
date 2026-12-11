@@ -263,6 +263,7 @@ class Agent:
                     assistant_message_id=assistant_message_id,
                     record_event=record_event,
                     skill_context=skill_context,
+                    execution_context=agent_context,
                 )
 
                 self.conversation.add_tool_messages(tool_messages)

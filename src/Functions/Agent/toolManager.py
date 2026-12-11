@@ -6,6 +6,8 @@ import pkgutil
 import time
 from copy import deepcopy
 
+from executionContext import ExecutionContext, create_child_context
+
 import Functions.Tools
 from Functions.Agent.eventSanitizer import sanitize_events
 from Functions.tool import Tool
@@ -66,8 +68,15 @@ class ToolManager:
         assistant_message_id=None,
         record_event=None,
         skill_context=None,
+        execution_context: ExecutionContext | None = None,
         **kwargs,
     ):
+        tool_context = None
+        if execution_context is not None:
+            tool_context = create_child_context(parent=execution_context)
+
+            print("TOOL NAME", name)
+            print("TOOL CONTEXT", tool_context)
 
         async def emit(event_type, data):
             event = {
@@ -130,6 +139,7 @@ class ToolManager:
         assistant_message_id=None,
         record_event=None,
         skill_context=None,
+        execution_context: ExecutionContext | None = None,
     ):
         messages = []
 
@@ -158,6 +168,7 @@ class ToolManager:
                 assistant_message_id=assistant_message_id,
                 record_event=record_event,
                 skill_context=skill_context,
+                execution_context=execution_context,
                 **args,
             )
 
