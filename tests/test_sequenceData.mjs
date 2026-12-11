@@ -3,9 +3,9 @@ import { test } from "node:test";
 
 import {
     reconstructSpans,
+    reconstructParticipants,
     formatDuration
 } from "../src/Web/static/js/sequence-data.js";
-
 
 function makeEvent(
     id,
@@ -300,4 +300,318 @@ test("Duration formatting uses appropriate units", () => {
     assert.equal(formatDuration(null), "—");
     assert.equal(formatDuration(-1), "—");
     assert.equal(formatDuration(NaN), "—");
+});
+
+function makeSpan(
+    id,
+    spanType,
+    spanId,
+    extra = {}
+) {
+    return {
+        spanId,
+        spanType,
+        parentSpanId: "agent-1",
+        jobId: "job-1",
+        agentId: "glorp-cat-agent",
+        agentInvocationId: "agent-1",
+        name: null,
+        status: "completed",
+        startEvent: { id },
+        ...extra
+    };
+}
+
+
+function makeParticipantTestSpans() {
+    return [
+        makeSpan(1, "job", "job-1", {
+            parentSpanId: null,
+            agentId: null
+        }),
+
+        makeSpan(2, "agent", "agent-1", {
+            parentSpanId: "job-1"
+        }),
+
+        makeSpan(3, "model_iteration", "model-1", {
+            name: "Nemotron"
+        }),
+
+        makeSpan(4, "tool_execution", "tool-1", {
+            name: "get_time"
+        }),
+
+        makeSpan(5, "model_iteration", "model-2", {
+            name: "Nemotron"
+        }),
+
+        makeSpan(6, "tool_execution", "tool-2", {
+            name: "get_weather"
+        }),
+
+        makeSpan(7, "model_iteration", "model-3", {
+            name: "Qwen"
+        }),
+
+        makeSpan(8, "tool_execution", "tool-3", {
+            name: "get_time"
+        })
+    ];
+}
+
+
+test("Empty spans produce only the User participant", () => {
+    const participants = reconstructParticipants([]);
+
+    assert.deepEqual(participants, [
+        {
+            id: "user",
+            type: "user",
+            name: "User"
+        }
+    ]);
+});
+
+
+test("User is first and job spans create no participants", () => {
+    const spans = makeParticipantTestSpans();
+    const participants = reconstructParticipants(spans);
+
+    assert.equal(participants.length, 2);
+    assert.equal(participants[0].type, "user");
+    assert.equal(participants[1].type, "agent");
+
+    assert.equal(participants[1].name, "GlorpCat");
+
+    assert.ok(
+        !participants.some(p => p.type === "job")
+    );
+});
+
+
+test("Models and tools are internal agent participants", () => {
+    const spans = makeParticipantTestSpans();
+    const participants = reconstructParticipants(spans);
+
+    const agent = participants[1];
+
+    assert.equal(agent.children.length, 3);
+
+    assert.deepEqual(
+        agent.children.map(p => p.type),
+        ["model", "tool", "tool"]
+    );
+
+    for (const child of agent.children) {
+        assert.equal(child.agentId, agent.agentId);
+    }
+});
+
+
+test("Different models share one agent-local LLM column", () => {
+    const spans = makeParticipantTestSpans();
+    const [, agent] = reconstructParticipants(spans);
+
+    const models = agent.children.filter(
+        p => p.type === "model"
+    );
+
+    assert.equal(models.length, 1);
+    assert.equal(models[0].name, "LLM");
+
+    assert.deepEqual(models[0].spanIds, [
+        "model-1",
+        "model-2",
+        "model-3"
+    ]);
+});
+
+
+test("Repeated tools reuse their participant column", () => {
+    const spans = makeParticipantTestSpans();
+    const [, agent] = reconstructParticipants(spans);
+
+    const tools = agent.children.filter(
+        p => p.type === "tool"
+    );
+
+    assert.equal(tools.length, 2);
+
+    const time = tools.find(
+        p => p.name === "get_time"
+    );
+
+    const weather = tools.find(
+        p => p.name === "get_weather"
+    );
+
+    assert.deepEqual(time.spanIds, [
+        "tool-1",
+        "tool-3"
+    ]);
+
+    assert.deepEqual(weather.spanIds, [
+        "tool-2"
+    ]);
+});
+
+
+test("Participants follow first execution order", () => {
+    const spans = makeParticipantTestSpans().reverse();
+    const [, agent] = reconstructParticipants(spans);
+
+    assert.deepEqual(
+        agent.children.map(p => p.name),
+        ["LLM", "get_time", "get_weather"]
+    );
+});
+
+
+test("Every internal execution retains its span ID", () => {
+    const spans = makeParticipantTestSpans();
+    const [, agent] = reconstructParticipants(spans);
+
+    const spanIds = agent.children.flatMap(
+        p => p.spanIds
+    );
+
+    assert.equal(spanIds.length, 6);
+    assert.equal(new Set(spanIds).size, 6);
+
+    assert.deepEqual(
+        [...spanIds].sort(),
+        [
+            "model-1",
+            "model-2",
+            "model-3",
+            "tool-1",
+            "tool-2",
+            "tool-3"
+        ]
+    );
+});
+
+
+test("Repeated agent invocations reuse their participant", () => {
+    const spans = makeParticipantTestSpans();
+
+    spans.push(
+        makeSpan(9, "agent", "agent-2", {
+            parentSpanId: "job-1",
+            agentInvocationId: "agent-2"
+        }),
+
+        makeSpan(10, "model_iteration", "model-4", {
+            parentSpanId: "agent-2",
+            agentInvocationId: "agent-2",
+            name: "Nemotron"
+        })
+    );
+
+    const participants = reconstructParticipants(spans);
+
+    assert.equal(participants.length, 2);
+
+    const agent = participants[1];
+
+    assert.deepEqual(agent.spanIds, [
+        "agent-1",
+        "agent-2"
+    ]);
+
+    const model = agent.children.find(
+        p => p.type === "model"
+    );
+
+    assert.deepEqual(model.spanIds, [
+        "model-1",
+        "model-2",
+        "model-3",
+        "model-4"
+    ]);
+});
+
+
+test("Different agents have independent internal participants", () => {
+    const spans = makeParticipantTestSpans();
+
+    spans.push(
+        makeSpan(9, "agent", "agent-2", {
+            agentId: "diagnostic-agent",
+            agentInvocationId: "agent-2",
+            parentSpanId: "job-1"
+        }),
+
+        makeSpan(10, "model_iteration", "model-4", {
+            agentId: "diagnostic-agent",
+            agentInvocationId: "agent-2",
+            parentSpanId: "agent-2",
+            name: "Nemotron"
+        }),
+
+        makeSpan(11, "tool_execution", "tool-4", {
+            agentId: "diagnostic-agent",
+            agentInvocationId: "agent-2",
+            parentSpanId: "agent-2",
+            name: "get_time"
+        })
+    );
+
+    const participants = reconstructParticipants(spans);
+
+    assert.equal(participants.length, 3);
+
+    const [, firstAgent, secondAgent] = participants;
+
+    assert.equal(secondAgent.agentId, "diagnostic-agent");
+
+    const firstTool = firstAgent.children.find(
+        p => p.name === "get_time"
+    );
+
+    const secondTool = secondAgent.children.find(
+        p => p.name === "get_time"
+    );
+
+    assert.notEqual(firstTool.id, secondTool.id);
+
+    assert.deepEqual(firstTool.spanIds, [
+        "tool-1",
+        "tool-3"
+    ]);
+
+    assert.deepEqual(secondTool.spanIds, [
+        "tool-4"
+    ]);
+});
+
+
+test("Orphaned internal spans are ignored", () => {
+    const spans = makeParticipantTestSpans();
+
+    spans.push(
+        makeSpan(9, "tool_execution", "orphan-1", {
+            parentSpanId: "missing-agent",
+            name: "orphan_tool"
+        })
+    );
+
+    const [, agent] = reconstructParticipants(spans);
+
+    assert.ok(
+        !agent.children.some(
+            p => p.name === "orphan_tool"
+        )
+    );
+});
+
+
+test("Participant reconstruction preserves original spans", () => {
+    const spans = makeParticipantTestSpans();
+    const original = structuredClone(spans);
+
+    reconstructParticipants(spans);
+
+    assert.deepEqual(spans, original);
 });

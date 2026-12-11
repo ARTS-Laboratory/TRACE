@@ -146,3 +146,101 @@ export function reconstructSpans(events = []) {
 
     return Array.from(spans.values());
 }
+
+export function reconstructParticipants(spans = []) {
+    const participants = [
+        {
+            id: "user",
+            type: "user",
+            name: "User"
+        }
+    ];
+
+    const agents = new Map();
+    const agentInvocations = new Map();
+    const internalParticipants = new Map();
+
+    const orderedSpans = [...spans].sort(
+        (a, b) => a.startEvent.id - b.startEvent.id
+    );
+
+    for (const span of orderedSpans) {
+        if (span.spanType === "agent") {
+            const agentId = span.agentId;
+
+            if (!agentId) continue;
+
+            if (!agents.has(agentId)) {
+                const participant = {
+                    id: `agent:${agentId}`,
+                    type: "agent",
+                    name: agentId === "glorp-cat-agent"
+                        ? "GlorpCat"
+                        : agentId,
+
+                    agentId,
+                    spanIds: [],
+                    children: []
+                };
+
+                agents.set(agentId, participant);
+                internalParticipants.set(agentId, new Map());
+                participants.push(participant);
+            }
+
+            const agent = agents.get(agentId);
+
+            agent.spanIds.push(span.spanId);
+            agentInvocations.set(span.spanId, agent);
+
+            continue;
+        }
+
+        if (
+            span.spanType !== "model_iteration" &&
+            span.spanType !== "tool_execution"
+        ) {
+            continue;
+        }
+
+        const agent = agentInvocations.get(
+            span.parentSpanId
+        );
+
+        if (!agent) continue;
+
+        const children = internalParticipants.get(
+            agent.agentId
+        );
+
+        const isModel =
+            span.spanType === "model_iteration";
+
+        const name = isModel
+            ? "LLM"
+            : span.name ?? "Unknown tool";
+
+        const participantId = isModel
+            ? `${agent.id}:model`
+            : `${agent.id}:tool:${name}`;
+
+        if (!children.has(participantId)) {
+            const participant = {
+                id: participantId,
+                type: isModel ? "model" : "tool",
+                name,
+                agentId: agent.agentId,
+                spanIds: []
+            };
+
+            children.set(participantId, participant);
+            agent.children.push(participant);
+        }
+
+        children.get(participantId).spanIds.push(
+            span.spanId
+        );
+    }
+
+    return participants;
+}
