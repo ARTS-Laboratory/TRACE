@@ -1,5 +1,10 @@
 import { state } from "./state.js";
 import { renderToolMetadata } from "./tool-details.js";
+import {
+    reconstructSpans,
+    reconstructParticipants,
+    reconstructMessages
+} from "./sequence-data.js";
 
 const panel = document.getElementById("trace-panel");
 const toggle = document.getElementById("trace-toggle");
@@ -8,6 +13,11 @@ let closeAnimation = null;
 let openFrame = null;
 let timelineEvents = [];
 let timelineConversationId = null;
+let sequenceData = null;
+
+export function getSequenceData() {
+    return sequenceData;
+}
 
 // Presentation state only — not execution history.
 const expandedResponses = new Map();
@@ -313,6 +323,25 @@ export function renderTimelineHistory(conversation) {
 
     timelineEvents = [...(conversation.execution_events || [])]
         .sort((a, b) => a.id - b.id);
+
+    const spans = reconstructSpans(timelineEvents);
+
+    const participants = reconstructParticipants(spans);
+
+    const messages = reconstructMessages(
+        spans,
+        participants
+    );
+
+    sequenceData = {
+        conversationId: conversation.id,
+        spans,
+        participants,
+        messages
+    };
+
+    // Temporary integration debugging.
+    console.debug("TRACE sequence data:", sequenceData);
 
     timelineContainer.replaceChildren();
 
@@ -789,6 +818,7 @@ export function clearTimeline() {
     expandedResponses.clear();
     expandedTools.clear();
     timelineFollowLatest = true;
+    sequenceData = null;
 
     // Remove the previous conversation's timeline.
     timelineContainer.replaceChildren();
