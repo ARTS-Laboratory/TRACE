@@ -2,7 +2,12 @@ import asyncio
 import json
 from copy import deepcopy
 
-from Functions.Agent.executionContext import ExecutionContext, create_agent_context, create_span_event, create_child_context
+from Functions.Agent.executionContext import (
+    ExecutionContext,
+    create_agent_context,
+    create_child_context,
+    create_span_event,
+)
 from Functions.Agent.streaming import streamResponse
 from Functions.responseStats import ResponseStats
 from Skills.provenance import collect_skill_context
@@ -31,30 +36,32 @@ class Agent:
         stats.set_model(self.model_manager.info)
         self.conversation.add_user(user_input, attachments)
         model_iteration = 0
-        
+
         agent_context = None
         agent_started = False
         agent_terminated = False
-        
+
         try:
             if execution_context is not None:
                 agent_context = create_agent_context(
                     execution_context, agent_id="glorp-cat-agent"
                 )
-                
-                agent_event = create_span_event(context=agent_context, event_type="span_started", span_type="agent")
+
+                agent_event = create_span_event(
+                    context=agent_context, event_type="span_started", span_type="agent"
+                )
                 if record_event:
                     record_event(deepcopy(agent_event))
-                    
+
                 agent_started = True
-                    
+
                 if on_event:
                     await on_event(deepcopy(agent_event))
 
-            else: 
+            else:
                 agent_context = None
-                
-            #print("AGENT CONTEXT", agent_context) #temporary debug
+
+            # print("AGENT CONTEXT", agent_context) #temporary debug
 
             while True:
                 visual_created = False
@@ -84,7 +91,7 @@ class Agent:
 
                 skill_context = collect_skill_context(model_messages)
                 model_iteration += 1
-                
+
                 model_name = self.model_manager.info.name
                 model_context = None
                 model_started = False
@@ -100,7 +107,7 @@ class Agent:
                             event_type="span_started",
                             span_type="model_iteration",
                         )
-                        
+
                         model_event["data"]["model_name"] = model_name
                         model_event["data"]["model_iteration"] = model_iteration
 
@@ -119,14 +126,14 @@ class Agent:
                         on_event=on_event,
                         conversation_id=self.conversation_id,
                     )
-                    
-                    if model_context is not None:                        
+
+                    if model_context is not None:
                         model_event = create_span_event(
                             context=model_context,
                             event_type="span_completed",
                             span_type="model_iteration",
                         )
-                        
+
                         model_event["data"]["statistics"] = stats.iteration_to_dict()
                         model_event["data"]["model_name"] = model_name
                         model_event["data"]["model_iteration"] = model_iteration
@@ -151,7 +158,7 @@ class Agent:
                                 event_type="span_cancelled",
                                 span_type="model_iteration",
                             )
-                            
+
                             model_event["data"]["model_name"] = model_name
                             model_event["data"]["model_iteration"] = model_iteration
 
@@ -183,7 +190,7 @@ class Agent:
                                 event_type="span_failed",
                                 span_type="model_iteration",
                             )
-                            
+
                             model_event["data"]["model_name"] = model_name
                             model_event["data"]["model_iteration"] = model_iteration
 
@@ -202,7 +209,11 @@ class Agent:
                         )
 
                     raise
-                
+
+                span_id = None
+                if model_context is not None:
+                    span_id = model_context.span_id
+
                 context_event = {
                     "type": "model_response_context",
                     "conversation_id": self.conversation_id,
@@ -211,6 +222,7 @@ class Agent:
                     "data": {
                         "model_iteration": model_iteration,
                         "skill_context": deepcopy(skill_context),
+                        "span_id": span_id,
                     },
                 }
 
@@ -233,7 +245,10 @@ class Agent:
                             "conversation_id": self.conversation_id,
                             "assistant_message_id": assistant_message_id,
                             "tool_call_id": None,
-                            "data": {"text": assistant["thinking"]},
+                            "data": {
+                                "text": assistant["thinking"],
+                                "span_id": span_id,
+                            },
                         }
                     )
 
@@ -287,20 +302,24 @@ class Agent:
                 await on_event(deepcopy(response_stats))
 
             stats.print_stats()
-            
+
             if agent_context is not None:
-                agent_event = create_span_event(context=agent_context, event_type="span_completed", span_type="agent")
-                
+                agent_event = create_span_event(
+                    context=agent_context,
+                    event_type="span_completed",
+                    span_type="agent",
+                )
+
                 if record_event:
                     record_event(deepcopy(agent_event))
-                    
+
                 agent_terminated = True
-                    
+
                 if on_event:
                     await on_event(deepcopy(agent_event))
 
             return {"content": assistant["content"], "thinking": assistant["thinking"]}
-        
+
         except asyncio.CancelledError:
             try:
                 if agent_started and not agent_terminated and agent_context is not None:
