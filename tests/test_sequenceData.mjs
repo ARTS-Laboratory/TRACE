@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
     reconstructSpans,
     reconstructParticipants,
+    reconstructMessages,
     formatDuration
 } from "../src/Web/static/js/sequence-data.js";
 
@@ -614,4 +615,311 @@ test("Participant reconstruction preserves original spans", () => {
     reconstructParticipants(spans);
 
     assert.deepEqual(spans, original);
+});
+
+function makeMessageTestSpans() {
+    const definitions = [
+        [1, 8, "job", "job-1", {
+            parentSpanId: null,
+            agentId: null
+        }],
+
+        [2, 7, "agent", "agent-1", {
+            parentSpanId: "job-1"
+        }],
+
+        [3, 4, "model_iteration", "model-1", {
+            name: "Nemotron",
+            modelIteration: 1
+        }],
+
+        [5, 6, "tool_execution", "tool-1", {
+            name: "get_time"
+        }]
+    ];
+
+    return definitions.map(
+        ([startId, endId, type, spanId, extra]) =>
+            makeSpan(startId, type, spanId, {
+                startedAt:
+                    "2026-12-11T12:00:00.000000+00:00",
+
+                endedAt:
+                    "2026-12-11T12:00:00.000042+00:00",
+
+                duration: 0.000042,
+
+                terminalEvent: {
+                    id: endId
+                },
+
+                ...extra
+            })
+    );
+}
+
+
+test("Empty spans produce no messages", () => {
+    assert.deepEqual(
+        reconstructMessages([]),
+        []
+    );
+});
+
+
+test("Job spans do not produce arrows", () => {
+    const spans = makeMessageTestSpans();
+    const messages = reconstructMessages(spans);
+
+    assert.equal(messages.length, 6);
+
+    assert.ok(
+        !messages.some(
+            m => m.spanId === "job-1"
+        )
+    );
+});
+
+
+test("Agent request and return arrows are correct", () => {
+    const messages = reconstructMessages(
+        makeMessageTestSpans()
+    );
+
+    const agentMessages = messages.filter(
+        m => m.spanId === "agent-1"
+    );
+
+    const [request, response] = agentMessages;
+
+    assert.equal(request.from, "user");
+    assert.equal(request.to, "agent:glorp-cat-agent");
+    assert.equal(request.type, "request");
+    assert.equal(request.label, "User input");
+
+    assert.equal(response.from, "agent:glorp-cat-agent");
+    assert.equal(response.to, "user");
+    assert.equal(response.type, "return");
+    assert.equal(response.label, "Final response");
+});
+
+
+test("Model arrows connect the agent and its LLM", () => {
+    const messages = reconstructMessages(
+        makeMessageTestSpans()
+    );
+
+    const [request, response] = messages.filter(
+        m => m.spanId === "model-1"
+    );
+
+    assert.equal(
+        request.from,
+        "agent:glorp-cat-agent"
+    );
+
+    assert.equal(
+        request.to,
+        "agent:glorp-cat-agent:model"
+    );
+
+    assert.equal(request.label, "Inference 1");
+
+    assert.equal(response.from, request.to);
+    assert.equal(response.to, request.from);
+    assert.equal(response.type, "return");
+});
+
+
+test("Tool arrows connect the agent and its tool", () => {
+    const messages = reconstructMessages(
+        makeMessageTestSpans()
+    );
+
+    const [request, response] = messages.filter(
+        m => m.spanId === "tool-1"
+    );
+
+    assert.equal(
+        request.from,
+        "agent:glorp-cat-agent"
+    );
+
+    assert.equal(
+        request.to,
+        "agent:glorp-cat-agent:tool:get_time"
+    );
+
+    assert.equal(request.label, "Tool call");
+    assert.equal(response.from, request.to);
+    assert.equal(response.to, request.from);
+    assert.equal(response.label, "Result");
+});
+
+
+test("Messages follow persisted event ordering", () => {
+    const spans = makeMessageTestSpans().reverse();
+
+    const messages = reconstructMessages(spans);
+
+    assert.deepEqual(
+        messages.map(m => m.eventId),
+        [2, 3, 4, 5, 6, 7]
+    );
+
+    assert.deepEqual(
+        messages.map(m => m.type),
+        [
+            "request",
+            "request",
+            "return",
+            "request",
+            "return",
+            "return"
+        ]
+    );
+});
+
+
+test("Running executions have no return arrow", () => {
+    const spans = makeMessageTestSpans();
+
+    const tool = spans.find(
+        s => s.spanId === "tool-1"
+    );
+
+    tool.status = "running";
+    tool.terminalEvent = null;
+    tool.endedAt = null;
+    tool.duration = null;
+
+    const messages = reconstructMessages(spans);
+
+    const toolMessages = messages.filter(
+        m => m.spanId === "tool-1"
+    );
+
+    assert.equal(toolMessages.length, 1);
+    assert.equal(toolMessages[0].type, "request");
+});
+
+
+test("Unsuccessful executions have correct terminal labels", () => {
+    const cases = [
+        ["failed", "Failed"],
+        ["cancelled", "Cancelled"],
+        ["interrupted", "Interrupted"]
+    ];
+
+    for (const [status, label] of cases) {
+        const spans = makeMessageTestSpans();
+
+        const tool = spans.find(
+            s => s.spanId === "tool-1"
+        );
+
+        tool.status = status;
+
+        const messages = reconstructMessages(spans);
+
+        const terminal = messages.find(
+            m =>
+                m.spanId === "tool-1" &&
+                m.type === "return"
+        );
+
+        assert.equal(terminal.status, status);
+        assert.equal(terminal.label, label);
+    }
+});
+
+
+test("Repeated tools have independent message pairs", () => {
+    const spans = makeMessageTestSpans();
+
+    spans.push(
+        makeSpan(9, "tool_execution", "tool-2", {
+            name: "get_time",
+            terminalEvent: { id: 10 }
+        })
+    );
+
+    const messages = reconstructMessages(spans);
+
+    const first = messages.filter(
+        m => m.spanId === "tool-1"
+    );
+
+    const second = messages.filter(
+        m => m.spanId === "tool-2"
+    );
+
+    assert.equal(first.length, 2);
+    assert.equal(second.length, 2);
+
+    assert.equal(first[0].to, second[0].to);
+    assert.notEqual(first[0].id, second[0].id);
+    assert.notEqual(first[1].id, second[1].id);
+});
+
+
+test("Message durations retain microsecond precision", () => {
+    const messages = reconstructMessages(
+        makeMessageTestSpans()
+    );
+
+    const terminal = messages.find(
+        m =>
+            m.spanId === "tool-1" &&
+            m.type === "return"
+    );
+
+    assert.equal(terminal.duration, 0.000042);
+
+    assert.equal(
+        formatDuration(terminal.duration),
+        "42 µs"
+    );
+});
+
+
+test("Orphaned spans do not create messages", () => {
+    const spans = makeMessageTestSpans();
+
+    spans.push(
+        makeSpan(9, "tool_execution", "orphan-1", {
+            parentSpanId: "missing-agent",
+            name: "orphan_tool",
+            terminalEvent: { id: 10 }
+        })
+    );
+
+    const messages = reconstructMessages(spans);
+
+    assert.ok(
+        !messages.some(
+            m => m.spanId === "orphan-1"
+        )
+    );
+});
+
+
+test("Message reconstruction preserves original data", () => {
+    const spans = makeMessageTestSpans();
+
+    const participants = reconstructParticipants(spans);
+
+    const originalSpans = structuredClone(spans);
+
+    const originalParticipants =
+        structuredClone(participants);
+
+    reconstructMessages(spans, participants);
+
+    assert.deepEqual(spans, originalSpans);
+
+    assert.deepEqual(
+        participants,
+        originalParticipants
+    );
 });

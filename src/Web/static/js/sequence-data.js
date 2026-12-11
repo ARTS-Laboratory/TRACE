@@ -244,3 +244,127 @@ export function reconstructParticipants(spans = []) {
 
     return participants;
 }
+
+export function reconstructMessages(
+    spans = [],
+    participants = reconstructParticipants(spans)
+) {
+    const messages = [];
+    const participantBySpan = new Map();
+
+    // Associate each execution span with its participant.
+    for (const participant of participants) {
+        for (const spanId of participant.spanIds ?? []) {
+            participantBySpan.set(spanId, participant);
+        }
+
+        for (const child of participant.children ?? []) {
+            for (const spanId of child.spanIds ?? []) {
+                participantBySpan.set(spanId, child);
+            }
+        }
+    }
+
+    const terminalLabels = {
+        failed: "Failed",
+        cancelled: "Cancelled",
+        interrupted: "Interrupted"
+    };
+
+    for (const span of spans) {
+        const participant = participantBySpan.get(
+            span.spanId
+        );
+
+        if (!participant) continue;
+
+        let source;
+        let requestLabel;
+        let returnLabel;
+
+        switch (span.spanType) {
+            case "agent": {
+                // Initial single-agent implementation.
+                source = "user";
+                requestLabel = "User input";
+                returnLabel = "Final response";
+                break;
+            }
+
+            case "model_iteration": {
+                const parent = participantBySpan.get(
+                    span.parentSpanId
+                );
+
+                if (!parent) continue;
+
+                source = parent.id;
+
+                requestLabel = span.modelIteration !== null
+                    && span.modelIteration !== undefined
+                    ? `Inference ${span.modelIteration}`
+                    : "Inference";
+
+                returnLabel = "Result";
+                break;
+            }
+
+            case "tool_execution": {
+                const parent = participantBySpan.get(
+                    span.parentSpanId
+                );
+
+                if (!parent) continue;
+
+                source = parent.id;
+                requestLabel = "Tool call";
+                returnLabel = "Result";
+                break;
+            }
+
+            default:
+                continue;
+        }
+
+        // Request arrow.
+        messages.push({
+            id: `${span.spanId}:start`,
+            spanId: span.spanId,
+
+            from: source,
+            to: participant.id,
+
+            type: "request",
+            label: requestLabel,
+
+            eventId: span.startEvent.id,
+            timestamp: span.startedAt
+        });
+
+        // Running executions do not have return arrows.
+        if (!span.terminalEvent) continue;
+
+        // Return arrow.
+        messages.push({
+            id: `${span.spanId}:end`,
+            spanId: span.spanId,
+
+            from: participant.id,
+            to: source,
+
+            type: "return",
+            label: terminalLabels[span.status]
+                ?? returnLabel,
+
+            eventId: span.terminalEvent.id,
+            timestamp: span.endedAt,
+
+            status: span.status,
+            duration: span.duration
+        });
+    }
+
+    return messages.sort(
+        (a, b) => a.eventId - b.eventId
+    );
+}
