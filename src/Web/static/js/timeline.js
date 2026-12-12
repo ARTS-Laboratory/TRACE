@@ -1,10 +1,6 @@
 import { state } from "./state.js";
 import { renderToolMetadata } from "./tool-details.js";
-import {
-    reconstructSpans,
-    reconstructParticipants,
-    reconstructMessages
-} from "./sequence-data.js";
+import { reconstructSequences } from "./sequence-data.js";
 
 const panel = document.getElementById("trace-panel");
 const toggle = document.getElementById("trace-toggle");
@@ -16,7 +12,13 @@ let timelineConversationId = null;
 let sequenceData = null;
 
 export function getSequenceData() {
-    return sequenceData;
+  return sequenceData;
+}
+
+export function getSequenceByJobId(jobId) {
+  return (
+    sequenceData?.sequences.find((sequence) => sequence.jobId === jobId) ?? null
+  );
 }
 
 // Presentation state only — not execution history.
@@ -29,705 +31,648 @@ let timelineFollowLatest = true;
 const TRACE_SCROLL_THRESHOLD = 40;
 
 function isTimelineNearBottom() {
-    if (!timelineContainer) return true;
+  if (!timelineContainer) return true;
 
-    const distance =
-        timelineContainer.scrollHeight -
-        timelineContainer.scrollTop -
-        timelineContainer.clientHeight;
+  const distance =
+    timelineContainer.scrollHeight -
+    timelineContainer.scrollTop -
+    timelineContainer.clientHeight;
 
-    return distance <= TRACE_SCROLL_THRESHOLD;
+  return distance <= TRACE_SCROLL_THRESHOLD;
 }
 
 function initializeTimelineScrolling() {
-    if (!timelineContainer) return;
+  if (!timelineContainer) return;
 
-    timelineContainer.addEventListener("scroll", () => {
-        timelineFollowLatest = isTimelineNearBottom();
-    }, { passive: true });
+  timelineContainer.addEventListener(
+    "scroll",
+    () => {
+      timelineFollowLatest = isTimelineNearBottom();
+    },
+    { passive: true },
+  );
 }
 
 export function initializeTimeline() {
-    if (!panel || !toggle) {
-        console.error("TRACE panel elements not found.");
-        return;
-    }
+  if (!panel || !toggle) {
+    console.error("TRACE panel elements not found.");
+    return;
+  }
 
-    toggle.addEventListener("click", toggleTimeline);
-    initializeTimelineScrolling();
-    updateTimelineVisibility("chat");
+  toggle.addEventListener("click", toggleTimeline);
+  initializeTimelineScrolling();
+  updateTimelineVisibility("chat");
 }
 
 function toggleTimeline() {
-    if (document.body.classList.contains("trace-open")) {
-        closeTimeline();
-    } else {
-        openTimeline();
-    }
+  if (document.body.classList.contains("trace-open")) {
+    closeTimeline();
+  } else {
+    openTimeline();
+  }
 }
 
 export function openTimeline() {
-    if (closeAnimation !== null) {
-        clearTimeout(closeAnimation);
-        closeAnimation = null;
-    }
+  if (closeAnimation !== null) {
+    clearTimeout(closeAnimation);
+    closeAnimation = null;
+  }
 
-    panel.hidden = false;
+  panel.hidden = false;
 
-    if (openFrame !== null) {
-        cancelAnimationFrame(openFrame);
-    }
+  if (openFrame !== null) {
+    cancelAnimationFrame(openFrame);
+  }
 
+  openFrame = requestAnimationFrame(() => {
     openFrame = requestAnimationFrame(() => {
-        openFrame = requestAnimationFrame(() => {
-            document.body.classList.add("trace-open");
-            toggle.setAttribute("aria-expanded", "true");
-            toggle.setAttribute("aria-label", "Close TRACE timeline");
-            openFrame = null;
-        });
+      document.body.classList.add("trace-open");
+      toggle.setAttribute("aria-expanded", "true");
+      toggle.setAttribute("aria-label", "Close TRACE timeline");
+      openFrame = null;
     });
+  });
 }
 
 function closeTimeline() {
-    if (!document.body.classList.contains("trace-open")) {
-        return;
-    }
-    if (openFrame !== null) {
-        cancelAnimationFrame(openFrame);
-        openFrame = null;
-    }
+  if (!document.body.classList.contains("trace-open")) {
+    return;
+  }
+  if (openFrame !== null) {
+    cancelAnimationFrame(openFrame);
+    openFrame = null;
+  }
 
-    document.body.classList.remove("trace-open");
-    toggle.setAttribute("aria-expanded", "false");
-    toggle.setAttribute("aria-label", "Open TRACE timeline");
+  document.body.classList.remove("trace-open");
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-label", "Open TRACE timeline");
 
-    closeAnimation = setTimeout(() => {
-        panel.hidden = true;
-        closeAnimation = null;
-    }, 280);
+  closeAnimation = setTimeout(() => {
+    panel.hidden = true;
+    closeAnimation = null;
+  }, 280);
 }
-
 
 export function updateTimelineVisibility(view) {
-    const hasConversation =
-        state.currentConversationId !== null;
+  const hasConversation = state.currentConversationId !== null;
 
-    const shouldShow =
-        view === "chat" && hasConversation;
+  const shouldShow = view === "chat" && hasConversation;
 
-    if (!shouldShow) {
-        closeTimeline();
-    }
+  if (!shouldShow) {
+    closeTimeline();
+  }
 
-    toggle.hidden = !shouldShow;
+  toggle.hidden = !shouldShow;
 }
-
 
 /* =========================================
    TRACE — Historical Event Rendering
    Phase 5A.2
    ========================================= */
 
-const timelineContainer =
-    document.getElementById("trace-timeline");
+const timelineContainer = document.getElementById("trace-timeline");
 
 const TOOL_TERMINAL_EVENTS = new Set([
-    "tool_finished",
-    "tool_failed",
-    "tool_cancelled",
-    "tool_interrupted"
+  "tool_finished",
+  "tool_failed",
+  "tool_cancelled",
+  "tool_interrupted",
 ]);
 
-
 function buildTimelineItems(conversation, events) {
-    const items = [];
-    const responseGroups = new Map();
+  const items = [];
+  const responseGroups = new Map();
 
-    let responseNumber = 0;
+  let responseNumber = 0;
 
-    // Create response groups using the persisted messages.
-    for (const message of conversation.messages) {
-        if (message.role !== "assistant") continue;
+  // Create response groups using the persisted messages.
+  for (const message of conversation.messages) {
+    if (message.role !== "assistant") continue;
 
-        responseNumber++;
+    responseNumber++;
 
-        responseGroups.set(message.id, {
-            kind: "response",
-            message,
-            number: responseNumber,
-            events: [],
-            firstEventId: Infinity
-        });
+    responseGroups.set(message.id, {
+      kind: "response",
+      message,
+      number: responseNumber,
+      events: [],
+      firstEventId: Infinity,
+    });
+  }
+
+  // Associate each event with its response, if possible.
+  for (const event of events) {
+    const group = responseGroups.get(event.assistant_message_id);
+
+    if (group) {
+      group.events.push(event);
+      group.firstEventId = Math.min(group.firstEventId, event.id);
+    }
+  }
+
+  // Keep complete response groups together.
+  for (const group of responseGroups.values()) {
+    items.push(group);
+  }
+
+  // Insert conversation-level events as individual items.
+  for (const event of events) {
+    if (responseGroups.has(event.assistant_message_id)) {
+      continue;
     }
 
-    // Associate each event with its response, if possible.
-    for (const event of events) {
-        const group = responseGroups.get(
-            event.assistant_message_id
-        );
+    items.push({
+      kind: "conversation_event",
+      event,
+      firstEventId: event.id,
+    });
+  }
 
-        if (group) {
-            group.events.push(event);
-            group.firstEventId = Math.min(
-                group.firstEventId,
-                event.id
-            );
-        }
-    }
+  // Persisted event IDs determine ordering.
+  items.sort((a, b) => a.firstEventId - b.firstEventId);
 
-    // Keep complete response groups together.
-    for (const group of responseGroups.values()) {
-        items.push(group);
-    }
-
-    // Insert conversation-level events as individual items.
-    for (const event of events) {
-        if (responseGroups.has(event.assistant_message_id)) {
-            continue;
-        }
-
-        items.push({
-            kind: "conversation_event",
-            event,
-            firstEventId: event.id
-        });
-    }
-
-    // Persisted event IDs determine ordering.
-    items.sort((a, b) =>
-        a.firstEventId - b.firstEventId
-    );
-
-    return items;
+  return items;
 }
 
 function insertLegacyResponses(items, conversation) {
-    const ordered = items.filter(
-        item => item.kind !== "response" ||
-                item.events.length > 0
+  const ordered = items.filter(
+    (item) => item.kind !== "response" || item.events.length > 0,
+  );
+
+  const assistantMessages = conversation.messages.filter(
+    (message) => message.role === "assistant",
+  );
+
+  for (let index = 0; index < assistantMessages.length; index++) {
+    const message = assistantMessages[index];
+
+    const alreadyPresent = ordered.some(
+      (item) => item.kind === "response" && item.message.id === message.id,
     );
 
-    const assistantMessages = conversation.messages.filter(
-        message => message.role === "assistant"
-    );
+    if (alreadyPresent) continue;
 
-    for (let index = 0; index < assistantMessages.length; index++) {
-        const message = assistantMessages[index];
+    const legacyItem = {
+      kind: "response",
+      message,
+      number: index + 1,
+      events: [],
+      firstEventId: null,
+    };
 
-        const alreadyPresent = ordered.some(
-            item => item.kind === "response" &&
-                    item.message.id === message.id
-        );
+    // Find the next response that is already positioned.
+    const nextResponse = assistantMessages
+      .slice(index + 1)
+      .find((next) =>
+        ordered.some(
+          (item) => item.kind === "response" && item.message.id === next.id,
+        ),
+      );
 
-        if (alreadyPresent) continue;
+    if (nextResponse) {
+      const position = ordered.findIndex(
+        (item) =>
+          item.kind === "response" && item.message.id === nextResponse.id,
+      );
 
-        const legacyItem = {
-            kind: "response",
-            message,
-            number: index + 1,
-            events: [],
-            firstEventId: null
-        };
-
-        // Find the next response that is already positioned.
-        const nextResponse = assistantMessages
-            .slice(index + 1)
-            .find(next => ordered.some(
-                item => item.kind === "response" &&
-                        item.message.id === next.id
-            ));
-
-        if (nextResponse) {
-            const position = ordered.findIndex(
-                item => item.kind === "response" &&
-                        item.message.id === nextResponse.id
-            );
-
-            ordered.splice(position, 0, legacyItem);
-            continue;
-        }
-
-        // Otherwise place it after the preceding response.
-        const previousResponse = assistantMessages
-            .slice(0, index)
-            .reverse()
-            .find(previous => ordered.some(
-                item => item.kind === "response" &&
-                        item.message.id === previous.id
-            ));
-
-        if (previousResponse) {
-            const position = ordered.findIndex(
-                item => item.kind === "response" &&
-                        item.message.id === previousResponse.id
-            );
-
-            ordered.splice(position + 1, 0, legacyItem);
-        } else {
-            ordered.push(legacyItem);
-        }
+      ordered.splice(position, 0, legacyItem);
+      continue;
     }
 
-    return ordered;
+    // Otherwise place it after the preceding response.
+    const previousResponse = assistantMessages
+      .slice(0, index)
+      .reverse()
+      .find((previous) =>
+        ordered.some(
+          (item) => item.kind === "response" && item.message.id === previous.id,
+        ),
+      );
+
+    if (previousResponse) {
+      const position = ordered.findIndex(
+        (item) =>
+          item.kind === "response" && item.message.id === previousResponse.id,
+      );
+
+      ordered.splice(position + 1, 0, legacyItem);
+    } else {
+      ordered.push(legacyItem);
+    }
+  }
+
+  return ordered;
 }
 
 function groupConversationActivity(items) {
-    const grouped = [];
+  const grouped = [];
 
-    for (const item of items) {
-        if (item.kind !== "conversation_event") {
-            grouped.push(item);
-            continue;
-        }
-
-        const previous = grouped[grouped.length - 1];
-
-        if (previous?.kind === "conversation_activity") {
-            previous.events.push(item.event);
-        } else {
-            grouped.push({
-                kind: "conversation_activity",
-                firstEventId: item.firstEventId,
-                events: [item.event]
-            });
-        }
+  for (const item of items) {
+    if (item.kind !== "conversation_event") {
+      grouped.push(item);
+      continue;
     }
 
-    return grouped;
+    const previous = grouped[grouped.length - 1];
+
+    if (previous?.kind === "conversation_activity") {
+      previous.events.push(item.event);
+    } else {
+      grouped.push({
+        kind: "conversation_activity",
+        firstEventId: item.firstEventId,
+        events: [item.event],
+      });
+    }
+  }
+
+  return grouped;
 }
 
 // Keep the original database records available.
 
-
 export function renderTimelineHistory(conversation) {
-    if (!timelineContainer || !conversation) return;
+  if (!timelineContainer || !conversation) return;
 
-    const switchingConversation =
-        timelineConversationId !== conversation.id;
+  const switchingConversation = timelineConversationId !== conversation.id;
 
-    // Preserve viewing position before rebuilding.
-    const previousScrollTop = timelineContainer.scrollTop;
+  // Preserve viewing position before rebuilding.
+  const previousScrollTop = timelineContainer.scrollTop;
 
-    const shouldFollow = switchingConversation
-        ? true
-        : timelineFollowLatest;
+  const shouldFollow = switchingConversation ? true : timelineFollowLatest;
 
-    if (switchingConversation) {
-        expandedResponses.clear();
-        expandedTools.clear();
-        timelineFollowLatest = true;
-        toolPayloadStates.clear();
+  if (switchingConversation) {
+    expandedResponses.clear();
+    expandedTools.clear();
+    timelineFollowLatest = true;
+    toolPayloadStates.clear();
+  }
+
+  timelineConversationId = conversation.id;
+
+  timelineEvents = [...(conversation.execution_events || [])].sort(
+    (a, b) => a.id - b.id,
+  );
+
+  sequenceData = {
+    conversationId: conversation.id,
+    sequences: reconstructSequences(timelineEvents),
+  };
+
+  console.debug("TRACE sequence data:", sequenceData);
+
+  timelineContainer.replaceChildren();
+
+  const items = groupConversationActivity(
+    insertLegacyResponses(
+      buildTimelineItems(conversation, timelineEvents),
+      conversation,
+    ),
+  );
+
+  for (const item of items) {
+    if (item.kind === "response") {
+      timelineContainer.appendChild(
+        createResponseGroup(item.number, item.message, item.events),
+      );
+    } else if (item.kind === "conversation_activity") {
+      timelineContainer.appendChild(
+        createEventGroup("Conversation activity", item.events, false),
+      );
     }
+  }
 
-    timelineConversationId = conversation.id;
+  if (items.length === 0) {
+    const empty = document.createElement("p");
+    empty.id = "trace-empty";
+    empty.textContent = "No execution events yet.";
+    timelineContainer.appendChild(empty);
+  }
 
-    timelineEvents = [...(conversation.execution_events || [])]
-        .sort((a, b) => a.id - b.id);
+  // Restore the appropriate viewing position.
+  if (shouldFollow) {
+    timelineContainer.scrollTop = timelineContainer.scrollHeight;
+  } else {
+    timelineContainer.scrollTop = previousScrollTop;
+  }
 
-    const spans = reconstructSpans(timelineEvents);
-
-    const participants = reconstructParticipants(spans);
-
-    const messages = reconstructMessages(
-        spans,
-        participants
-    );
-
-    sequenceData = {
-        conversationId: conversation.id,
-        spans,
-        participants,
-        messages
-    };
-
-    // Temporary integration debugging.
-    console.debug("TRACE sequence data:", sequenceData);
-
-    timelineContainer.replaceChildren();
-
-    const items = groupConversationActivity(
-        insertLegacyResponses(
-            buildTimelineItems(conversation, timelineEvents),
-            conversation
-        )
-    );
-
-    for (const item of items) {
-        if (item.kind === "response") {
-            timelineContainer.appendChild(
-                createResponseGroup(
-                    item.number,
-                    item.message,
-                    item.events
-                )
-            );
-        }
-
-        else if (item.kind === "conversation_activity") {
-            timelineContainer.appendChild(
-                createEventGroup(
-                    "Conversation activity",
-                    item.events,
-                    false
-                )
-            );
-        }
-    }
-
-    if (items.length === 0) {
-        const empty = document.createElement("p");
-        empty.id = "trace-empty";
-        empty.textContent = "No execution events yet.";
-        timelineContainer.appendChild(empty);
-    }
-
-    // Restore the appropriate viewing position.
-    if (shouldFollow) {
-        timelineContainer.scrollTop =
-            timelineContainer.scrollHeight;
-    } else {
-        timelineContainer.scrollTop = previousScrollTop;
-    }
-
-    timelineFollowLatest = shouldFollow;
+  timelineFollowLatest = shouldFollow;
 }
-
-
 
 function createResponseGroup(number, message, events) {
-    const messageId = message.id;
+  const messageId = message.id;
 
-    const expanded = expandedResponses.has(messageId)
-        ? expandedResponses.get(messageId)
-        : true;
+  const expanded = expandedResponses.has(messageId)
+    ? expandedResponses.get(messageId)
+    : true;
 
-    return createEventGroup(
-        `Response ${number}`,
-        events,
-        expanded,
-        messageId
-    );
+  return createEventGroup(`Response ${number}`, events, expanded, messageId);
 }
 
-function createEventGroup(
-    title,
-    events,
-    expanded,
-    messageId = null
-) {
-    const details = document.createElement("details");
-    details.className = "trace-response-group";
-    details.open = expanded;
+function createEventGroup(title, events, expanded, messageId = null) {
+  const details = document.createElement("details");
+  details.className = "trace-response-group";
+  details.open = expanded;
 
-    const summary = document.createElement("summary");
-    summary.className = "trace-response-summary";
+  const summary = document.createElement("summary");
+  summary.className = "trace-response-summary";
 
-    const heading = document.createElement("span");
-    heading.textContent = title;
+  const heading = document.createElement("span");
+  heading.textContent = title;
 
-    const count = document.createElement("span");
-    count.className = "trace-event-count";
-    count.textContent = `${events.length} events`;
+  const count = document.createElement("span");
+  count.className = "trace-event-count";
+  count.textContent = `${events.length} events`;
 
-    summary.append(heading, count);
-    details.appendChild(summary);
+  summary.append(heading, count);
+  details.appendChild(summary);
 
-    const body = document.createElement("div");
-    body.className = "trace-response-events";
+  const body = document.createElement("div");
+  body.className = "trace-response-events";
 
-    const entries = normalizeTimelineEvents(events);
+  const entries = normalizeTimelineEvents(events);
 
-    if (entries.length === 0) {
-        const empty = document.createElement("p");
-        empty.className = "trace-group-empty";
-        empty.textContent = "No recorded execution events.";
-        body.appendChild(empty);
+  if (entries.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "trace-group-empty";
+    empty.textContent = "No recorded execution events.";
+    body.appendChild(empty);
+  }
+
+  for (const entry of entries) {
+    body.appendChild(createTimelineEntry(entry));
+  }
+
+  details.appendChild(body);
+
+  summary.addEventListener("click", (event) => {
+    event.preventDefault();
+
+    // Avoid overlapping animations from rapid clicks.
+    if (details.dataset.animating === "true") return;
+
+    const opening = !details.open;
+
+    if (opening) {
+      details.open = true;
     }
 
-    for (const entry of entries) {
-        body.appendChild(createTimelineEntry(entry));
-    }
+    details.dataset.animating = "true";
+    body.style.overflow = "hidden";
 
-    details.appendChild(body);
+    const fullHeight = body.scrollHeight;
 
-    summary.addEventListener("click", (event) => {
-        event.preventDefault();
+    const animation = body.animate(
+      [
+        {
+          height: opening ? "0px" : `${fullHeight}px`,
+          opacity: opening ? 0 : 1,
+        },
+        {
+          height: opening ? `${fullHeight}px` : "0px",
+          opacity: opening ? 1 : 0,
+        },
+      ],
+      {
+        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? 0
+          : 240,
+        easing: "ease-in-out",
+      },
+    );
 
-        // Avoid overlapping animations from rapid clicks.
-        if (details.dataset.animating === "true") return;
-
-        const opening = !details.open;
-
-        if (opening) {
-            details.open = true;
+    animation.finished
+      .then(() => {
+        if (!opening) {
+          details.open = false;
         }
 
-        details.dataset.animating = "true";
-        body.style.overflow = "hidden";
+        // Remember the user's choice for this response.
+        if (messageId !== null) {
+          expandedResponses.set(messageId, opening);
+        }
+      })
+      .catch(() => {
+        // Animation was interrupted.
+      })
+      .finally(() => {
+        body.style.overflow = "";
+        delete details.dataset.animating;
+      });
+  });
 
-        const fullHeight = body.scrollHeight;
-
-        const animation = body.animate(
-            [
-                {
-                    height: opening ? "0px" : `${fullHeight}px`,
-                    opacity: opening ? 0 : 1
-                },
-                {
-                    height: opening ? `${fullHeight}px` : "0px",
-                    opacity: opening ? 1 : 0
-                }
-            ],
-            {
-                duration: window.matchMedia(
-                    "(prefers-reduced-motion: reduce)"
-                ).matches ? 0 : 240,
-                easing: "ease-in-out"
-            }
-        );
-
-
-        animation.finished.then(() => {
-            if (!opening) {
-                details.open = false;
-            }
-
-            // Remember the user's choice for this response.
-            if (messageId !== null) {
-                expandedResponses.set(messageId, opening);
-            }
-        }).catch(() => {
-            // Animation was interrupted.
-        }).finally(() => {
-            body.style.overflow = "";
-            delete details.dataset.animating;
-        });
-    });
-
-    return details;
+  return details;
 }
-
 
 function normalizeTimelineEvents(events) {
-    const entries = [];
-    const activeTools = new Map();
+  const entries = [];
+  const activeTools = new Map();
 
-    for (const event of events) {
-        const type = event.event_type;
-        const callId = event.tool_call_id;
+  for (const event of events) {
+    const type = event.event_type;
+    const callId = event.tool_call_id;
 
-        if (type === "tool_started") {
-            const entry = {
-                kind: "tool",
-                key: JSON.stringify([
-                    event.assistant_message_id,
-                    event.tool_call_id ?? event.id
-                ]),
-                name: event.data?.name || "Unknown tool",
-                status: "started",
-                events: [event],
-                id: event.id
-            };
+    if (type === "tool_started") {
+      const entry = {
+        kind: "tool",
+        key: JSON.stringify([
+          event.assistant_message_id,
+          event.tool_call_id ?? event.id,
+        ]),
+        name: event.data?.name || "Unknown tool",
+        status: "started",
+        events: [event],
+        id: event.id,
+      };
 
-            entries.push(entry);
+      entries.push(entry);
 
-            if (callId != null) {
-                activeTools.set(callId, entry);
-            }
+      if (callId != null) {
+        activeTools.set(callId, entry);
+      }
 
-            continue;
-        }
-
-        if (TOOL_TERMINAL_EVENTS.has(type)) {
-            const existing = callId != null
-                ? activeTools.get(callId)
-                : null;
-
-            if (existing) {
-                existing.events.push(event);
-                existing.status = type;
-                activeTools.delete(callId);
-            } else {
-                entries.push({
-                    kind: "tool",
-                    key: JSON.stringify([
-                        event.assistant_message_id,
-                        event.tool_call_id ?? event.id
-                    ]),
-                    name: event.data?.name || "Unknown tool",
-                    status: type,
-                    events: [event],
-                    id: event.id
-                });
-            }
-
-            continue;
-        }
-
-        // All other execution events remain ordinary events.
-        entries.push({
-            kind: "event",
-            type,
-            data: event.data || {},
-            events: [event],
-            id: event.id
-        });
+      continue;
     }
 
-    return entries;
+    if (TOOL_TERMINAL_EVENTS.has(type)) {
+      const existing = callId != null ? activeTools.get(callId) : null;
+
+      if (existing) {
+        existing.events.push(event);
+        existing.status = type;
+        activeTools.delete(callId);
+      } else {
+        entries.push({
+          kind: "tool",
+          key: JSON.stringify([
+            event.assistant_message_id,
+            event.tool_call_id ?? event.id,
+          ]),
+          name: event.data?.name || "Unknown tool",
+          status: type,
+          events: [event],
+          id: event.id,
+        });
+      }
+
+      continue;
+    }
+
+    // All other execution events remain ordinary events.
+    entries.push({
+      kind: "event",
+      type,
+      data: event.data || {},
+      events: [event],
+      id: event.id,
+    });
+  }
+
+  return entries;
 }
 
 function createTimelineEntry(entry) {
-    const row = document.createElement("div");
-    row.className = "trace-event";
+  const row = document.createElement("div");
+  row.className = "trace-event";
 
-    const icon = document.createElement("span");
-    icon.className = "trace-event-icon";
+  const icon = document.createElement("span");
+  icon.className = "trace-event-icon";
 
-    const content = document.createElement("div");
-    content.className = "trace-event-content";
+  const content = document.createElement("div");
+  content.className = "trace-event-content";
 
-    const name = document.createElement("div");
-    name.className = "trace-event-name";
+  const name = document.createElement("div");
+  name.className = "trace-event-name";
 
-    const meta = document.createElement("div");
-    meta.className = "trace-event-meta";
+  const meta = document.createElement("div");
+  meta.className = "trace-event-meta";
 
-    if (entry.kind === "tool") {
-        const completed = entry.status === "tool_finished";
-        const failed = [
-            "tool_failed",
-            "tool_cancelled",
-            "tool_interrupted"
-        ].includes(entry.status);
+  if (entry.kind === "tool") {
+    const completed = entry.status === "tool_finished";
+    const failed = [
+      "tool_failed",
+      "tool_cancelled",
+      "tool_interrupted",
+    ].includes(entry.status);
 
-        icon.textContent = completed ? "✓" : failed ? "×" : "◌";
-        icon.classList.add(
-            completed ? "trace-success" :
-            failed ? "trace-error" : "trace-pending"
-        );
+    icon.textContent = completed ? "✓" : failed ? "×" : "◌";
+    icon.classList.add(
+      completed ? "trace-success" : failed ? "trace-error" : "trace-pending",
+    );
 
-        name.textContent = entry.name;
+    name.textContent = entry.name;
 
-        const terminal = entry.events.find(
-            event => TOOL_TERMINAL_EVENTS.has(event.event_type)
-        );
+    const terminal = entry.events.find((event) =>
+      TOOL_TERMINAL_EVENTS.has(event.event_type),
+    );
 
-        const duration = terminal?.data?.elapsed;
+    const duration = terminal?.data?.elapsed;
 
-        meta.textContent = completed
-            ? "Completed"
-            : failed
-                ? entry.status.replace("tool_", "")
-                : "Started";
+    meta.textContent = completed
+      ? "Completed"
+      : failed
+        ? entry.status.replace("tool_", "")
+        : "Started";
 
-        if (typeof duration === "number") {
-            meta.textContent += ` · ${duration.toFixed(2)}s`;
-        }
-    } else {
-        icon.textContent = "•";
+    if (typeof duration === "number") {
+      meta.textContent += ` · ${duration.toFixed(2)}s`;
+    }
+  } else {
+    icon.textContent = "•";
 
-        switch (entry.type) {
-            case "span_started":
-            case "span_completed":
-            case "span_failed":
-            case "span_cancelled":
-            case "span_interrupted": {
-                const spanLabels = {
-                    job: "Job",
-                    agent: "Agent",
-                    model_iteration: "Model iteration"
-                };
+    switch (entry.type) {
+      case "span_started":
+      case "span_completed":
+      case "span_failed":
+      case "span_cancelled":
+      case "span_interrupted": {
+        const spanLabels = {
+          job: "Job",
+          agent: "Agent",
+          model_iteration: "Model iteration",
+        };
 
-                const spanLabel =
-                    spanLabels[entry.data.span_type] ?? "Span";
+        const spanLabel = spanLabels[entry.data.span_type] ?? "Span";
 
-                const status = entry.type.replace("span_", "");
+        const status = entry.type.replace("span_", "");
 
-                name.textContent = `${spanLabel} ${status}`;
-                meta.textContent = `Event ${entry.id}`;
+        name.textContent = `${spanLabel} ${status}`;
+        meta.textContent = `Event ${entry.id}`;
 
-                break;
-            }
-            case "model_response_context":
-                name.textContent =
-                    `Model iteration ${entry.data.model_iteration ?? "?"}`;
-                meta.textContent = "Model context recorded";
-                break;
+        break;
+      }
+      case "model_response_context":
+        name.textContent = `Model iteration ${entry.data.model_iteration ?? "?"}`;
+        meta.textContent = "Model context recorded";
+        break;
 
-            case "thinking_block":
-                name.textContent = "Thinking recorded";
-                meta.textContent = "Reasoning record";
-                break;
+      case "thinking_block":
+        name.textContent = "Thinking recorded";
+        meta.textContent = "Reasoning record";
+        break;
 
-            case "response_stats":
-                name.textContent = "Response statistics";
-                meta.textContent = "Response telemetry recorded";
-                break;
+      case "response_stats":
+        name.textContent = "Response statistics";
+        meta.textContent = "Response telemetry recorded";
+        break;
 
-            default:
-                name.textContent =
-                    entry.type.replaceAll("_", " ");
-                meta.textContent = `Event ${entry.id}`;
-        }
+      default:
+        name.textContent = entry.type.replaceAll("_", " ");
+        meta.textContent = `Event ${entry.id}`;
+    }
+  }
+
+  content.append(name, meta);
+
+  if (entry.kind === "tool") {
+    const details = document.createElement("details");
+    details.className = "trace-tool-details";
+
+    details.open = expandedTools.get(entry.key) ?? false;
+
+    details.addEventListener("toggle", () => {
+      expandedTools.set(entry.key, details.open);
+    });
+
+    const summary = document.createElement("summary");
+    summary.className = "trace-tool-summary";
+
+    const header = document.createElement("div");
+    header.className = "trace-tool-heading";
+
+    header.append(icon, content);
+
+    const chevron = document.createElement("span");
+    chevron.className = "trace-tool-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+
+    summary.append(header, chevron);
+
+    const body = document.createElement("div");
+    body.className = "trace-tool-details-body";
+
+    let payloadState = toolPayloadStates.get(entry.key);
+
+    if (!payloadState) {
+      payloadState = {
+        inputs: { expanded: false, scrollTop: 0 },
+        output: { expanded: false, scrollTop: 0 },
+      };
+
+      toolPayloadStates.set(entry.key, payloadState);
     }
 
+    renderToolMetadata(body, entry, payloadState);
 
+    details.append(summary, body);
+    row.appendChild(details);
 
-    content.append(name, meta);
-
-    if (entry.kind === "tool") {
-        const details = document.createElement("details");
-        details.className = "trace-tool-details";
-
-        details.open = expandedTools.get(entry.key) ?? false;
-
-        details.addEventListener("toggle", () => {
-            expandedTools.set(entry.key, details.open);
-        });
-
-        const summary = document.createElement("summary");
-        summary.className = "trace-tool-summary";
-
-        const header = document.createElement("div");
-        header.className = "trace-tool-heading";
-
-        header.append(icon, content);
-
-        const chevron = document.createElement("span");
-        chevron.className = "trace-tool-chevron";
-        chevron.setAttribute("aria-hidden", "true");
-
-        summary.append(header, chevron);
-
-        const body = document.createElement("div");
-        body.className = "trace-tool-details-body";
-
-        let payloadState = toolPayloadStates.get(entry.key);
-
-        if (!payloadState) {
-            payloadState = {
-                inputs: { expanded: false, scrollTop: 0 },
-                output: { expanded: false, scrollTop: 0 }
-            };
-
-            toolPayloadStates.set(entry.key, payloadState);
-        }
-
-        renderToolMetadata(body, entry, payloadState);
-
-        details.append(summary, body);
-        row.appendChild(details);
-
-        return row;
-    }
-
-    row.append(icon, content);
     return row;
+  }
 
-
+  row.append(icon, content);
+  return row;
 }
-
 
 /* =========================================
    TRACE — Live History Synchronization
@@ -735,98 +680,96 @@ function createTimelineEntry(entry) {
    ========================================= */
 
 const TRACE_REFRESH_EVENTS = new Set([
-    "tool_started",
-    "tool_finished",
-    "tool_failed",
-    "tool_cancelled",
-    "tool_interrupted",
-    "span_started",
-    "span_completed",
-    "span_failed",
-    "span_cancelled",
-    "span_interrupted",
-    "model_response_context",
-    "response_stats",
-    "done"
+  "tool_started",
+  "tool_finished",
+  "tool_failed",
+  "tool_cancelled",
+  "tool_interrupted",
+  "span_started",
+  "span_completed",
+  "span_failed",
+  "span_cancelled",
+  "span_interrupted",
+  "model_response_context",
+  "response_stats",
+  "done",
 ]);
 
 let traceRefreshTimer = null;
 let traceRefreshVersion = 0;
 
 export function notifyTimelineEvent(message) {
-    if (!TRACE_REFRESH_EVENTS.has(message.type)) {
-        return;
-    }
+  if (!TRACE_REFRESH_EVENTS.has(message.type)) {
+    return;
+  }
 
-    const conversationId = message.conversation_id;
+  const conversationId = message.conversation_id;
 
-    if (conversationId == null ||
-        conversationId !== state.currentConversationId) {
-        return;
-    }
+  if (
+    conversationId == null ||
+    conversationId !== state.currentConversationId
+  ) {
+    return;
+  }
 
-    clearTimeout(traceRefreshTimer);
+  clearTimeout(traceRefreshTimer);
 
-    const version = ++traceRefreshVersion;
+  const version = ++traceRefreshVersion;
 
-    traceRefreshTimer = setTimeout(() => {
-        traceRefreshTimer = null;
-        void refreshTimelineHistory(conversationId, version);
-    }, 100);
+  traceRefreshTimer = setTimeout(() => {
+    traceRefreshTimer = null;
+    void refreshTimelineHistory(conversationId, version);
+  }, 100);
 }
 
 async function refreshTimelineHistory(conversationId, version) {
-    try {
-        const response = await fetch(
-            `/api/conversations/${conversationId}`
-        );
+  try {
+    const response = await fetch(`/api/conversations/${conversationId}`);
 
-        if (!response.ok) {
-            throw new Error(
-                `TRACE history request failed: ${response.status}`
-            );
-        }
-
-        const conversation = await response.json();
-
-        // Ignore responses from outdated requests or chats.
-        if (version !== traceRefreshVersion ||
-            conversationId !== state.currentConversationId) {
-            return;
-        }
-
-        renderTimelineHistory(conversation);
+    if (!response.ok) {
+      throw new Error(`TRACE history request failed: ${response.status}`);
     }
-    catch (error) {
-        console.error("TRACE synchronization failed:", error);
+
+    const conversation = await response.json();
+
+    // Ignore responses from outdated requests or chats.
+    if (
+      version !== traceRefreshVersion ||
+      conversationId !== state.currentConversationId
+    ) {
+      return;
     }
+
+    renderTimelineHistory(conversation);
+  } catch (error) {
+    console.error("TRACE synchronization failed:", error);
+  }
 }
 
-
 export function clearTimeline() {
-    // Invalidate any pending history refresh.
-    traceRefreshVersion++;
+  // Invalidate any pending history refresh.
+  traceRefreshVersion++;
 
-    if (traceRefreshTimer !== null) {
-        clearTimeout(traceRefreshTimer);
-        traceRefreshTimer = null;
-    }
+  if (traceRefreshTimer !== null) {
+    clearTimeout(traceRefreshTimer);
+    traceRefreshTimer = null;
+  }
 
-    // Reset conversation-specific state.
-    timelineConversationId = null;
-    timelineEvents = [];
-    expandedResponses.clear();
-    expandedTools.clear();
-    timelineFollowLatest = true;
-    sequenceData = null;
+  // Reset conversation-specific state.
+  timelineConversationId = null;
+  timelineEvents = [];
+  expandedResponses.clear();
+  expandedTools.clear();
+  timelineFollowLatest = true;
+  sequenceData = null;
 
-    // Remove the previous conversation's timeline.
-    timelineContainer.replaceChildren();
+  // Remove the previous conversation's timeline.
+  timelineContainer.replaceChildren();
 
-    const empty = document.createElement("p");
-    empty.id = "trace-empty";
-    empty.textContent = "No execution events yet.";
+  const empty = document.createElement("p");
+  empty.id = "trace-empty";
+  empty.textContent = "No execution events yet.";
 
-    timelineContainer.appendChild(empty);
-    timelineContainer.scrollTop = 0;
+  timelineContainer.appendChild(empty);
+  timelineContainer.scrollTop = 0;
 }

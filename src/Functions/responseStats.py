@@ -1,4 +1,4 @@
-import time
+import time  # noqa: N999
 
 TAB = "  "
 TOOL_WIDTH = 30
@@ -7,17 +7,13 @@ RESET = "\033[0m"
 
 
 class ResponseStats:
-
     def __init__(self):
         self.start_time = time.perf_counter()
         self.total_time = 0.0
         self.tool_times = []
 
     def add_tool(self, name, elapsed):
-        self.tool_times.append({
-            "name": name,
-            "elapsed": elapsed
-        })
+        self.tool_times.append({"name": name, "elapsed": elapsed})
 
     def set_llm(
         self,
@@ -45,15 +41,11 @@ class ResponseStats:
 
         # Avoid division by zero if it reports a duration of 0
         self.prompt_speed = (
-            self.prompt_processed_tokens / prompt_seconds
-            if prompt_seconds > 0
-            else 0.0
+            self.prompt_processed_tokens / prompt_seconds if prompt_seconds > 0 else 0.0
         )
 
         self.generation_speed = (
-            generated_tokens / generation_seconds
-            if generation_seconds > 0
-            else 0.0
+            generated_tokens / generation_seconds if generation_seconds > 0 else 0.0
         )
 
         self.load_time = load_duration / 1e9
@@ -69,16 +61,13 @@ class ResponseStats:
 
     def stat(self, label, value):
         print(f"{TAB}{label:<{TOOL_WIDTH}}{value}")
-        
+
     def iteration_to_dict(self) -> dict:
         if self.model.context_length > 0:
-            context_usage = (
-                (self.prompt_tokens + 1) /
-                self.model.context_length
-            ) * 100
+            context_usage = ((self.prompt_tokens + 1) / self.model.context_length) * 100
         else:
             context_usage = None
-        
+
         return {
             "model": {
                 "context_length": self.model.context_length,
@@ -91,24 +80,18 @@ class ResponseStats:
                 "cached": self.cached_tokens,
                 "generated": self.generated_tokens,
             },
-            "speed": {
-                "prompt": self.prompt_speed,
-                "generation": self.generation_speed
-            },
+            "speed": {"prompt": self.prompt_speed, "generation": self.generation_speed},
             "timing": {
                 "load": self.load_time,
                 "thinking": self.thinking_time,
                 "generation": self.response_time,
-                "model_total": self.model_time
-            }
+                "model_total": self.model_time,
+            },
         }
 
     def to_dict(self):
         if self.model.context_length > 0:
-            context_usage = (
-                (self.prompt_tokens + 1) /
-                self.model.context_length
-            ) * 100
+            context_usage = ((self.prompt_tokens + 1) / self.model.context_length) * 100
         else:
             context_usage = None
 
@@ -118,17 +101,14 @@ class ResponseStats:
                 "context_used": self.prompt_tokens,
                 "context_usage": context_usage,
             },
-
             "tokens": {
                 "prompt": self.prompt_tokens,
                 "generated": self.generated_tokens,
             },
-
             "speed": {
                 "prompt": self.prompt_speed,
                 "generation": self.generation_speed,
             },
-
             "timing": {
                 "load": self.load_time,
                 "thinking": self.thinking_time,
@@ -136,19 +116,15 @@ class ResponseStats:
                 "model_total": self.model_time,
                 "overall": self.total_time,
             },
-
             "tools": self.tool_times,
         }
 
     def print_stats(self):
         if self.model.context_length > 0:
-            context_usage = (
-                (self.prompt_tokens + 1) /
-                self.model.context_length
-            ) * 100
+            context_usage = ((self.prompt_tokens + 1) / self.model.context_length) * 100
         else:
             context_usage = None
-        
+
         print(f"{GREEN}\n\n" + "=" * 50)
         print("📊 Response Statistics:")
 
@@ -158,13 +134,10 @@ class ResponseStats:
                 "Context",
                 f"{self.prompt_tokens:,} / "
                 f"{self.model.context_length:,} "
-                f"({context_usage:.1f}%)"
+                f"({context_usage:.1f}%)",
             )
         else:
-            self.stat(
-                "Context",
-                f"{self.prompt_tokens:,} / N/A"
-            )
+            self.stat("Context", f"{self.prompt_tokens:,} / N/A")
         self.stat("Prompt Tokens", f"{self.prompt_tokens:,}")
         self.stat("Generated Tokens", f"{self.generated_tokens:,}")
         self.stat("Prompt Speed", f"{self.prompt_speed:.2f} tok/s")
@@ -174,10 +147,7 @@ class ResponseStats:
         print("\n🔧 Tools:")
         if self.tool_times:
             for tool in self.tool_times:
-                self.stat(
-                    tool["name"],
-                    f"{tool['elapsed']:.2f} s"
-                )
+                self.stat(tool["name"], f"{tool['elapsed']:.2f} s")
         else:
             self.stat("None", "")
 
@@ -188,5 +158,3 @@ class ResponseStats:
         self.stat("Overall Total", f"{self.total_time:.2f} s")
 
         print("=" * 50 + RESET)
-        
-    

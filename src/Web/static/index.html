@@ -1,528 +1,612 @@
-<!DOCTYPE html>
+<!doctype html>
 
 <html lang="en">
+  <head>
+    <meta charset="UTF-8" />
 
-<head>
-    <meta charset="UTF-8">
-
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <title>GlorpCat</title>
 
-    <link
-        rel="stylesheet"
-        href="/static/style.css"
-    >
-    <link rel="stylesheet" href="/static/intelligent-ui/renderer.css">
+    <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="/static/intelligent-ui/renderer.css" />
     <style>
-        #rag-query-status { overflow-wrap: anywhere; }
-        #rag-query-status[data-error="true"] { color: #fca5a5; }
-        #rag-results .rag-search-result { padding: 14px 0; border-bottom: 1px solid currentColor; }
-        #rag-results .rag-search-result h4 { margin: 0 0 8px; overflow-wrap: anywhere; }
-        #rag-results .rag-result-meta { font-size: 0.85em; opacity: 0.8; margin-bottom: 8px; overflow-wrap: anywhere; }
-        #rag-results .rag-result-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-        #rag-results details { margin-top: 10px; font-size: 0.85em; overflow-wrap: anywhere; }
-        #rag-query-button:disabled { opacity: 0.6; cursor: wait; }
-        #rag-view .rag-job-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-        #rag-view .rag-job-card { margin: 12px 0; padding: 14px; border: 1px solid #6666; border-radius: 8px; overflow-wrap: anywhere; }
-        #rag-view .rag-job-card h4 { margin: 0 0 6px; }
-        #rag-view .rag-job-card p { margin: 6px 0; }
-        #rag-view .rag-job-meta { opacity: 0.8; font-size: 0.85em; }
-        #rag-view .rag-job-timer { font-variant-numeric: tabular-nums; }
-        #rag-view .rag-job-card[data-state="failed"], #rag-view .rag-job-card[data-state="upload_failed"] { border-color: #db7777; }
-        #rag-view .rag-job-card[data-state="succeeded"] { border-color: #72af86; }
-        #rag-view .rag-job-card[data-state="interrupted"], #rag-view .rag-job-card[data-state="unconfirmed"] { border-color: #cba861; }
-        #rag-view .rag-job-card details { margin-top: 8px; font-size: 0.85em; }
-        #rag-progress-notice { overflow-wrap: anywhere; }
-        #rag-ingest-button:disabled { opacity: 0.6; cursor: wait; }
+      #rag-query-status {
+        overflow-wrap: anywhere;
+      }
+      #rag-query-status[data-error="true"] {
+        color: #fca5a5;
+      }
+      #rag-results .rag-search-result {
+        padding: 14px 0;
+        border-bottom: 1px solid currentColor;
+      }
+      #rag-results .rag-search-result h4 {
+        margin: 0 0 8px;
+        overflow-wrap: anywhere;
+      }
+      #rag-results .rag-result-meta {
+        font-size: 0.85em;
+        opacity: 0.8;
+        margin-bottom: 8px;
+        overflow-wrap: anywhere;
+      }
+      #rag-results .rag-result-text {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        line-height: 1.5;
+      }
+      #rag-results details {
+        margin-top: 10px;
+        font-size: 0.85em;
+        overflow-wrap: anywhere;
+      }
+      #rag-query-button:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+      #rag-view .rag-job-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      #rag-view .rag-job-card {
+        margin: 12px 0;
+        padding: 14px;
+        border: 1px solid #6666;
+        border-radius: 8px;
+        overflow-wrap: anywhere;
+      }
+      #rag-view .rag-job-card h4 {
+        margin: 0 0 6px;
+      }
+      #rag-view .rag-job-card p {
+        margin: 6px 0;
+      }
+      #rag-view .rag-job-meta {
+        opacity: 0.8;
+        font-size: 0.85em;
+      }
+      #rag-view .rag-job-timer {
+        font-variant-numeric: tabular-nums;
+      }
+      #rag-view .rag-job-card[data-state="failed"],
+      #rag-view .rag-job-card[data-state="upload_failed"] {
+        border-color: #db7777;
+      }
+      #rag-view .rag-job-card[data-state="succeeded"] {
+        border-color: #72af86;
+      }
+      #rag-view .rag-job-card[data-state="interrupted"],
+      #rag-view .rag-job-card[data-state="unconfirmed"] {
+        border-color: #cba861;
+      }
+      #rag-view .rag-job-card details {
+        margin-top: 8px;
+        font-size: 0.85em;
+      }
+      #rag-progress-notice {
+        overflow-wrap: anywhere;
+      }
+      #rag-ingest-button:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
 
-        #logs-view[hidden] { display: none !important; }
-        #logs-view { padding: 24px; width: 100%; box-sizing: border-box; min-width: 0; }
-        #logs-view h1 { margin-top: 0; }
-        .logs-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0; }
-        .logs-toolbar label { display: inline-flex; align-items: center; gap: 6px; }
-        .logs-toolbar select, .logs-toolbar input[type="number"], .logs-toolbar button {
-            font: inherit; color: inherit; background: #80808018; border: 1px solid #80808080; border-radius: 6px; padding: 7px 10px;
-        }
-        .logs-toolbar select option { color: #111; background: #fff; }
-        #logs-services { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 1px solid #80808080; border-radius: 6px; padding: 8px 12px; }
-        #logs-services legend { padding: 0 6px; }
-        #logs-tail { width: 80px; }
-        #logs-status { min-height: 1.5em; overflow-wrap: anywhere; }
-        #logs-output { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; height: 60vh; min-height: 240px;
-            padding: 16px; border: 1px solid #80808080; border-radius: 8px; background: #0003;
-            color: inherit; font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 4; }
+      #logs-view[hidden] {
+        display: none !important;
+      }
+      #logs-view {
+        padding: 24px;
+        width: 100%;
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      #logs-view h1 {
+        margin-top: 0;
+      }
+      .logs-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+        margin: 16px 0;
+      }
+      .logs-toolbar label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .logs-toolbar select,
+      .logs-toolbar input[type="number"],
+      .logs-toolbar button {
+        font: inherit;
+        color: inherit;
+        background: #80808018;
+        border: 1px solid #80808080;
+        border-radius: 6px;
+        padding: 7px 10px;
+      }
+      .logs-toolbar select option {
+        color: #111;
+        background: #fff;
+      }
+      #logs-services {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        border: 1px solid #80808080;
+        border-radius: 6px;
+        padding: 8px 12px;
+      }
+      #logs-services legend {
+        padding: 0 6px;
+      }
+      #logs-tail {
+        width: 80px;
+      }
+      #logs-status {
+        min-height: 1.5em;
+        overflow-wrap: anywhere;
+      }
+      #logs-output {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        overflow: auto;
+        height: 60vh;
+        min-height: 240px;
+        padding: 16px;
+        border: 1px solid #80808080;
+        border-radius: 8px;
+        background: #0003;
+        color: inherit;
+        font:
+          13px/1.6 ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
+        tab-size: 4;
+      }
     </style>
-    <link rel="stylesheet" href="/static/skills.css">
-</head>
+    <link rel="stylesheet" href="/static/skills.css" />
+  </head>
 
-<body>
-
+  <body>
     <div id="app">
+      <aside id="sidebar">
+        <div id="sidebar-header">
+          <div id="sidebar-title">GlorpCat</div>
 
-        <aside id="sidebar">
+          <button id="new-chat-button">
+            <i data-lucide="square-pen"></i>
+            <span>New chat</span>
+          </button>
+        </div>
 
-            <div id="sidebar-header">
+        <div id="sidebar-tools">
+          <button id="rag-section-button">
+            <i data-lucide="database"></i>
+            <span>RAG</span>
+          </button>
+          <button id="logs-section-button" type="button">
+            <i data-lucide="terminal"></i>
+            <span>Logs</span>
+          </button>
+        </div>
 
-                <div id="sidebar-title">
-                    GlorpCat
+        <div id="conversation-section">
+          <div id="conversation-section-title">Chats</div>
+
+          <div id="conversation-list"></div>
+        </div>
+      </aside>
+
+      <button
+        id="trace-toggle"
+        type="button"
+        aria-label="Open TRACE timeline"
+        aria-controls="trace-panel"
+        aria-expanded="false"
+      >
+        <i data-lucide="panel-right"></i>
+      </button>
+
+      <aside id="trace-panel" aria-labelledby="trace-title" hidden>
+        <header id="trace-header">
+          <h2 id="trace-title">TRACE</h2>
+        </header>
+
+        <div id="trace-timeline">
+          <p id="trace-empty">No execution events yet.</p>
+        </div>
+
+        <section id="trace-files">
+          <div class="trace-files-section">
+            <h3>Outputs</h3>
+            <p id="trace-outputs-empty">No generated files yet</p>
+            <div id="trace-outputs"></div>
+          </div>
+
+          <div class="trace-files-divider"></div>
+
+          <div class="trace-files-section">
+            <h3>Sources</h3>
+            <p id="trace-sources-empty">No attached files</p>
+            <div id="trace-sources"></div>
+          </div>
+        </section>
+      </aside>
+
+      <main id="chat">
+        <div id="chat-title"></div>
+        <div id="messages"></div>
+
+        <section id="logs-view" hidden aria-labelledby="logs-title">
+          <h1 id="logs-title">Service logs</h1>
+          <p>
+            Recent Docker output. Refreshes every 3 seconds while this tab is
+            visible.
+          </p>
+          <div class="logs-toolbar">
+            <fieldset id="logs-services">
+              <legend>Services</legend>
+              <label
+                ><input type="checkbox" value="glorpcat" checked />
+                Glorp-Cat</label
+              >
+              <label
+                ><input type="checkbox" value="controller" /> Controller</label
+              >
+              <label><input type="checkbox" value="gateway" /> Gateway</label>
+              <label
+                ><input type="checkbox" value="inference" /> Inference</label
+              >
+              <label><input type="checkbox" value="marker" /> Marker</label>
+              <label><input type="checkbox" value="surya" /> Surya</label>
+              <label><input type="checkbox" value="media" /> Media</label>
+              <label><input type="checkbox" value="qdrant" /> Qdrant</label>
+            </fieldset>
+            <label for="logs-tail"
+              >Lines per service
+              <input
+                id="logs-tail"
+                type="number"
+                min="1"
+                max="1000"
+                step="1"
+                value="200"
+            /></label>
+            <button id="logs-refresh" type="button">Refresh</button>
+            <button id="logs-pause" type="button" aria-pressed="false">
+              Pause
+            </button>
+            <button id="logs-copy" type="button">Copy logs</button>
+            <button id="logs-clear" type="button">Clear view</button>
+            <label
+              ><input id="logs-scroll" type="checkbox" checked />
+              Auto-scroll</label
+            >
+            <label
+              ><input id="logs-hide-health" type="checkbox" checked /> Hide
+              successful health checks</label
+            >
+          </div>
+          <p id="logs-status" role="status" aria-live="polite">
+            Choose a service to read its logs.
+          </p>
+          <pre
+            id="logs-output"
+            tabindex="0"
+            aria-label="Service log output"
+          ></pre>
+        </section>
+
+        <div id="rag-view">
+          <div class="rag-header">
+            <h1>RAG</h1>
+            <p>Manage your document knowledge base.</p>
+          </div>
+
+          <div id="rag-content">
+            <div class="rag-column">
+              <section class="rag-section">
+                <div class="rag-section-header">
+                  <div>
+                    <h2>Knowledge Base</h2>
+                    <p>Select the collection to work with.</p>
+                  </div>
                 </div>
 
-                <button id="new-chat-button">
-                    <i data-lucide="square-pen"></i>
-                    <span>New chat</span>
-                </button>
+                <div class="rag-collection-row">
+                  <select id="rag-collection"></select>
 
+                  <button id="rag-new-collection-button" type="button">
+                    <i data-lucide="plus"></i>
+                    <span>New</span>
+                  </button>
+
+                  <button
+                    id="rag-delete-collection-button"
+                    type="button"
+                    title="Delete collection"
+                  >
+                    <i data-lucide="trash-2"></i>
+                  </button>
+                </div>
+              </section>
+
+              <section class="rag-section">
+                <div class="rag-section-header">
+                  <div>
+                    <h2>Ingest Documents</h2>
+                    <p>Add documents to the selected collection.</p>
+                  </div>
+                </div>
+
+                <div id="rag-drop-zone">
+                  <i data-lucide="file-up"></i>
+
+                  <div class="rag-drop-title">Add documents</div>
+
+                  <div class="rag-drop-description">
+                    Drag files here or click to browse
+                  </div>
+                </div>
+
+                <input id="rag-file-input" type="file" multiple hidden />
+
+                <div class="rag-subsection">
+                  <h3>Selected Documents</h3>
+
+                  <div class="rag-content-box">
+                    <div id="rag-selected-files"></div>
+                  </div>
+                </div>
+
+                <div
+                  id="rag-progress-section"
+                  class="rag-subsection"
+                  style="display: none"
+                >
+                  <div class="rag-job-toolbar">
+                    <h3>Ingestion Jobs</h3>
+                    <button id="rag-clear-finished" type="button" disabled>
+                      Clear finished
+                    </button>
+                  </div>
+                  <p
+                    id="rag-progress-summary"
+                    role="status"
+                    aria-live="polite"
+                  ></p>
+                  <p
+                    id="rag-progress-notice"
+                    role="status"
+                    aria-live="polite"
+                  ></p>
+                  <div id="rag-progress-list"></div>
+                </div>
+
+                <div class="rag-actions">
+                  <button id="rag-ingest-button" type="button">
+                    Ingest documents
+                  </button>
+                </div>
+              </section>
             </div>
 
-            <div id="sidebar-tools">
+            <div class="rag-column">
+              <section class="rag-section">
+                <div class="rag-section-header">
+                  <div>
+                    <h2>Query Collection</h2>
+                    <p>Search the selected knowledge base.</p>
+                  </div>
+                </div>
 
+                <div class="rag-search-options">
+                  <label for="rag-query-method"
+                    >Search method
+                    <select id="rag-query-method">
+                      <option value="vector">Vector similarity</option>
+                      <option value="keyword">BM25 keyword</option>
+                    </select>
+                  </label>
+                  <label for="rag-query-limit"
+                    >Results
+                    <input
+                      id="rag-query-limit"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value="10"
+                    />
+                  </label>
+                </div>
+                <label for="rag-query-input">Query</label>
+                <textarea
+                  id="rag-query-input"
+                  placeholder="Ask something about this collection..."
+                  rows="4"
+                ></textarea>
 
-                <button id="rag-section-button">
-                    <i data-lucide="database"></i>
-                    <span>RAG</span>
-                </button>
-                <button id="logs-section-button" type="button">
-                    <i data-lucide="terminal"></i>
-                    <span>Logs</span>
-                </button>
+                <div class="rag-actions">
+                  <button id="rag-query-button" type="button">Query</button>
+                </div>
 
+                <div class="rag-subsection">
+                  <h3>Results</h3>
 
+                  <div class="rag-content-box">
+                    <p
+                      id="rag-query-status"
+                      role="status"
+                      aria-live="polite"
+                    ></p>
+                    <div id="rag-results" aria-busy="false"></div>
+                  </div>
+                </div>
+              </section>
             </div>
 
-            <div id="conversation-section">
+            <div id="rag-collection-modal" class="modal">
+              <div class="modal-content">
+                <h2>New Collection</h2>
 
-                <div id="conversation-section-title">
-                    Chats
+                <label for="rag-collection-name"> Collection name </label>
+
+                <input
+                  id="rag-collection-name"
+                  type="text"
+                  autocomplete="off"
+                />
+
+                <div id="rag-collection-requirements">
+                  <div class="rag-name-requirement" data-requirement="length">
+                    <i data-lucide="circle-x"></i>
+                    <span>3–512 characters</span>
+                  </div>
+
+                  <div class="rag-name-requirement" data-requirement="edges">
+                    <i data-lucide="circle-x"></i>
+                    <span>
+                      Starts and ends with a lowercase letter or digit
+                    </span>
+                  </div>
+
+                  <div
+                    class="rag-name-requirement"
+                    data-requirement="characters"
+                  >
+                    <i data-lucide="circle-x"></i>
+                    <span>
+                      Only lowercase letters, numbers, dots, dashes, and
+                      underscores
+                    </span>
+                  </div>
+
+                  <div class="rag-name-requirement" data-requirement="dots">
+                    <i data-lucide="circle-x"></i>
+                    <span>No consecutive dots</span>
+                  </div>
+
+                  <div class="rag-name-requirement" data-requirement="ip">
+                    <i data-lucide="circle-x"></i>
+                    <span>Not a valid IP address</span>
+                  </div>
                 </div>
 
-                <div id="conversation-list"></div>
+                <label for="rag-collection-description">
+                  Description
+                  <span>(optional)</span>
+                </label>
 
+                <textarea id="rag-collection-description" rows="3"></textarea>
+
+                <div class="modal-actions">
+                  <button id="rag-cancel-collection-button" type="button">
+                    Cancel
+                  </button>
+
+                  <button id="rag-create-collection-button" type="button">
+                    Create
+                  </button>
+                </div>
+              </div>
             </div>
-
-        </aside>
-
-
-        <button
-            id="trace-toggle"
-            type="button"
-            aria-label="Open TRACE timeline"
-            aria-controls="trace-panel"
-            aria-expanded="false"
-        >
-            <i data-lucide="panel-right"></i>
-        </button>
-
-        <aside
-            id="trace-panel"
-            aria-labelledby="trace-title"
-            hidden
-        >
-            <header id="trace-header">
-                <h2 id="trace-title">TRACE</h2>
-            </header>
-
-            <div id="trace-timeline">
-                <p id="trace-empty">
-                    No execution events yet.
-                </p>
-            </div>
-
-            <section id="trace-files">
-                <div class="trace-files-section">
-                    <h3>Outputs</h3>
-                    <p id="trace-outputs-empty">
-                        No generated files yet
-                    </p>
-                    <div id="trace-outputs"></div>
-                </div>
-
-                <div class="trace-files-divider"></div>
-
-                <div class="trace-files-section">
-                    <h3>Sources</h3>
-                    <p id="trace-sources-empty">
-                        No attached files
-                    </p>
-                    <div id="trace-sources"></div>
-                </div>
-            </section>
-        </aside>
-
-        <main id="chat">
-            <div id="chat-title"></div>
-            <div id="messages"></div>
-
-            <section id="logs-view" hidden aria-labelledby="logs-title">
-                <h1 id="logs-title">Service logs</h1>
-                <p>Recent Docker output. Refreshes every 3 seconds while this tab is visible.</p>
-                <div class="logs-toolbar">
-                    <fieldset id="logs-services"><legend>Services</legend>
-                        <label><input type="checkbox" value="glorpcat" checked> Glorp-Cat</label>
-                        <label><input type="checkbox" value="controller"> Controller</label>
-                        <label><input type="checkbox" value="gateway"> Gateway</label>
-                        <label><input type="checkbox" value="inference"> Inference</label>
-                        <label><input type="checkbox" value="marker"> Marker</label>
-                        <label><input type="checkbox" value="surya"> Surya</label>
-                        <label><input type="checkbox" value="media"> Media</label>
-                        <label><input type="checkbox" value="qdrant"> Qdrant</label>
-                    </fieldset>
-                    <label for="logs-tail">Lines per service <input id="logs-tail" type="number" min="1" max="1000" step="1" value="200"></label>
-                    <button id="logs-refresh" type="button">Refresh</button>
-                    <button id="logs-pause" type="button" aria-pressed="false">Pause</button>
-                    <button id="logs-copy" type="button">Copy logs</button>
-                    <button id="logs-clear" type="button">Clear view</button>
-                    <label><input id="logs-scroll" type="checkbox" checked> Auto-scroll</label>
-                    <label><input id="logs-hide-health" type="checkbox" checked> Hide successful health checks</label>
-                </div>
-                <p id="logs-status" role="status" aria-live="polite">Choose a service to read its logs.</p>
-                <pre id="logs-output" tabindex="0" aria-label="Service log output"></pre>
-            </section>
-
-                <div id="rag-view">
-
-                    <div class="rag-header">
-                        <h1>RAG</h1>
-                        <p>Manage your document knowledge base.</p>
-                    </div>
-
-                    <div id="rag-content">
-
-                        <div class="rag-column">
-
-                    <section class="rag-section">
-                            <div class="rag-section-header">
-                                <div>
-                                    <h2>Knowledge Base</h2>
-                                    <p>Select the collection to work with.</p>
-                                </div>
-
-                            </div>
-
-                            <div class="rag-collection-row">
-
-                                <select id="rag-collection"></select>
-
-                                <button id="rag-new-collection-button" type="button">
-                                    <i data-lucide="plus"></i>
-                                    <span>New</span>
-                                </button>
-
-                                <button
-                                    id="rag-delete-collection-button"
-                                    type="button"
-                                    title="Delete collection"
-                                >
-                                    <i data-lucide="trash-2"></i>
-                                </button>
-
-                            </div>
-                        </section>
-
-
-                        <section class="rag-section">
-
-                            <div class="rag-section-header">
-                                <div>
-                                    <h2>Ingest Documents</h2>
-                                    <p>Add documents to the selected collection.</p>
-                                </div>
-                            </div>
-
-                            <div id="rag-drop-zone">
-
-                                <i data-lucide="file-up"></i>
-
-                                <div class="rag-drop-title">
-                                    Add documents
-                                </div>
-
-                                <div class="rag-drop-description">
-                                    Drag files here or click to browse
-                                </div>
-
-                            </div>
-
-                            <input
-                                id="rag-file-input"
-                                type="file"
-                                multiple
-                                hidden
-                            >
-
-                            <div class="rag-subsection">
-
-                                <h3>Selected Documents</h3>
-
-                                <div class="rag-content-box">
-
-                                    <div id="rag-selected-files"></div>
-
-                                </div>
-
-                            </div>
-
-                            <div
-                                id="rag-progress-section"
-                                class="rag-subsection"
-                                style="display: none;"
-                            >
-
-                                <div class="rag-job-toolbar">
-                                    <h3>Ingestion Jobs</h3>
-                                    <button id="rag-clear-finished" type="button" disabled>Clear finished</button>
-                                </div>
-                                <p id="rag-progress-summary" role="status" aria-live="polite"></p>
-                                <p id="rag-progress-notice" role="status" aria-live="polite"></p>
-                                <div id="rag-progress-list"></div>
-
-                            </div>
-
-                            <div class="rag-actions">
-                                <button
-                                    id="rag-ingest-button"
-                                    type="button"
-                                >
-                                    Ingest documents
-                                </button>
-                            </div>
-
-                        </section>
-                    </div>
-
-
-                    <div class="rag-column">
-                        <section class="rag-section">
-
-                            <div class="rag-section-header">
-                                <div>
-                                    <h2>Query Collection</h2>
-                                    <p>Search the selected knowledge base.</p>
-                                </div>
-                            </div>
-
-                            <div class="rag-search-options">
-                                <label for="rag-query-method">Search method
-                                    <select id="rag-query-method">
-                                        <option value="vector">Vector similarity</option>
-                                        <option value="keyword">BM25 keyword</option>
-                                    </select>
-                                </label>
-                                <label for="rag-query-limit">Results
-                                    <input id="rag-query-limit" type="number" min="1" step="1" value="10">
-                                </label>
-                            </div>
-                            <label for="rag-query-input">Query</label>
-                            <textarea
-                                id="rag-query-input"
-                                placeholder="Ask something about this collection..."
-                                rows="4"
-                            ></textarea>
-
-                            <div class="rag-actions">
-                                <button
-                                    id="rag-query-button"
-                                    type="button"
-                                >
-                                    Query
-                                </button>
-                            </div>
-
-                            <div class="rag-subsection">
-
-                                <h3>Results</h3>
-
-                                <div class="rag-content-box">
-
-                                    <p id="rag-query-status" role="status" aria-live="polite"></p>
-                                    <div id="rag-results" aria-busy="false"></div>
-
-                                </div>
-
-                            </div>
-
-                        </section>
-                    </div>
-
-                    <div id="rag-collection-modal" class="modal">
-
-                        <div class="modal-content">
-
-                            <h2>New Collection</h2>
-
-                            <label for="rag-collection-name">
-                                Collection name
-                            </label>
-
-                            <input
-                                id="rag-collection-name"
-                                type="text"
-                                autocomplete="off"
-                            >
-
-                            <div id="rag-collection-requirements">
-
-                                <div
-                                    class="rag-name-requirement"
-                                    data-requirement="length"
-                                >
-                                    <i data-lucide="circle-x"></i>
-                                    <span>3–512 characters</span>
-                                </div>
-
-                                <div
-                                    class="rag-name-requirement"
-                                    data-requirement="edges"
-                                >
-                                    <i data-lucide="circle-x"></i>
-                                    <span>
-                                        Starts and ends with a lowercase letter or digit
-                                    </span>
-                                </div>
-
-                                <div
-                                    class="rag-name-requirement"
-                                    data-requirement="characters"
-                                >
-                                    <i data-lucide="circle-x"></i>
-                                    <span>
-                                        Only lowercase letters, numbers, dots,
-                                        dashes, and underscores
-                                    </span>
-                                </div>
-
-                                <div
-                                    class="rag-name-requirement"
-                                    data-requirement="dots"
-                                >
-                                    <i data-lucide="circle-x"></i>
-                                    <span>No consecutive dots</span>
-                                </div>
-
-                                <div
-                                    class="rag-name-requirement"
-                                    data-requirement="ip"
-                                >
-                                    <i data-lucide="circle-x"></i>
-                                    <span>Not a valid IP address</span>
-                                </div>
-
-                            </div>
-
-                            <label for="rag-collection-description">
-                                Description
-                                <span>(optional)</span>
-                            </label>
-
-                            <textarea
-                                id="rag-collection-description"
-                                rows="3"
-                            ></textarea>
-
-                            <div class="modal-actions">
-
-                                <button
-                                    id="rag-cancel-collection-button"
-                                    type="button"
-                                >
-                                    Cancel
-                                </button>
-
-                                <button
-                                    id="rag-create-collection-button"
-                                    type="button"
-                                >
-                                    Create
-                                </button>
-
-                            </div>
-
-                        </div>
-
-                    </div>
-                </div>
-
-
-
-
-
-        </main>
-
+          </div>
+        </div>
+        <!-- #rag-view -->
+      </main>
     </div>
 
-<div id="input-container">
-
-    <section id="skill-install-card" hidden aria-labelledby="skill-install-heading">
+    <div id="input-container">
+      <section
+        id="skill-install-card"
+        hidden
+        aria-labelledby="skill-install-heading"
+      >
         <div class="skill-popup-heading">
-            <span id="skill-install-heading">◇ Skill installation request</span>
-            <span id="skill-install-count"></span>
+          <span id="skill-install-heading">◇ Skill installation request</span>
+          <span id="skill-install-count"></span>
         </div>
         <h2 id="skill-install-name">Review skill</h2>
         <p id="skill-install-description"></p>
         <p id="skill-install-source" class="skill-popup-source"></p>
         <p id="skill-install-status" role="status" aria-live="polite"></p>
         <div class="skill-popup-footer">
-            <div class="skill-popup-navigation">
-                <button id="skill-install-prev" type="button" aria-label="Previous request">←</button>
-                <button id="skill-install-next" type="button" aria-label="Next request">→</button>
-                <button id="skill-install-read" type="button" aria-haspopup="dialog">Read instructions</button>
-                <button id="skill-install-retry" type="button" hidden>Retry</button>
-            </div>
-            <div class="skill-popup-decisions">
-                <button id="skill-install-dismiss" type="button" hidden>Dismiss</button>
-                <button id="skill-install-deny" type="button">Deny</button>
-                <button id="skill-install-approve" class="skill-primary" type="button" disabled>Approve &amp; download</button>
-            </div>
+          <div class="skill-popup-navigation">
+            <button
+              id="skill-install-prev"
+              type="button"
+              aria-label="Previous request"
+            >
+              ←
+            </button>
+            <button
+              id="skill-install-next"
+              type="button"
+              aria-label="Next request"
+            >
+              →
+            </button>
+            <button
+              id="skill-install-read"
+              type="button"
+              aria-haspopup="dialog"
+            >
+              Read instructions
+            </button>
+            <button id="skill-install-retry" type="button" hidden>Retry</button>
+          </div>
+          <div class="skill-popup-decisions">
+            <button id="skill-install-dismiss" type="button" hidden>
+              Dismiss
+            </button>
+            <button id="skill-install-deny" type="button">Deny</button>
+            <button
+              id="skill-install-approve"
+              class="skill-primary"
+              type="button"
+              disabled
+            >
+              Approve &amp; download
+            </button>
+          </div>
         </div>
-    </section>
+      </section>
 
+      <div id="attachment-preview" class="attachment-preview hidden"></div>
 
-                <div
-                    id="attachment-preview"
-                    class="attachment-preview hidden"
-                ></div>
+      <div id="composer-row">
+        <button id="attach-button" type="button" title="Attach file">+</button>
 
-                <div id="composer-row">
+        <input
+          id="file-input"
+          type="file"
+          accept="image/*,audio/*,.txt,.md,.py,.json,.csv"
+          hidden
+        />
 
-                    <button
-                        id="attach-button"
-                        type="button"
-                        title="Attach file"
-                    >
-                        +
-                    </button>
+        <textarea
+          id="message-input"
+          placeholder="Message GlorpCat..."
+          rows="1"
+        ></textarea>
 
-                    <input
-                        id="file-input"
-                        type="file"
-                        accept="image/*,audio/*,.txt,.md,.py,.json,.csv"
-                        hidden
-                    >
-
-                    <textarea
-                        id="message-input"
-                        placeholder="Message GlorpCat..."
-                        rows="1"
-                    ></textarea>
-
-                    <button id="send-button">
-                        Send
-                    </button>
-
-                </div>
-
-            </div>
+        <button id="send-button">Send</button>
+      </div>
+    </div>
 
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
 
     <link
-    rel="stylesheet"
-    href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/github-dark.min.css"
-    >
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/github-dark.min.css"
+    />
 
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
@@ -533,75 +617,128 @@
     <script type="module" src="/static/js/app.js"></script>
 
     <script>
-    window.MathJax = {
+      window.MathJax = {
         tex: {
-            inlineMath: [
-                ["$", "$"],
-                ["\\(", "\\)"]
-            ],
-            displayMath: [
-                ["$$", "$$"],
-                ["\\[", "\\]"]
-            ]
+          inlineMath: [
+            ["$", "$"],
+            ["\\(", "\\)"],
+          ],
+          displayMath: [
+            ["$$", "$$"],
+            ["\\[", "\\]"],
+          ],
         },
         svg: {
-            fontCache: "global"
-        }
-    };
+          fontCache: "global",
+        },
+      };
     </script>
 
-    <script
-        src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js">
-    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
 
-
-    <dialog id="conversation-skills-dialog" aria-labelledby="conversation-skills-title" aria-describedby="conversation-skills-intro">
-        <div class="skill-dialog-scroll">
+    <dialog
+      id="conversation-skills-dialog"
+      aria-labelledby="conversation-skills-title"
+      aria-describedby="conversation-skills-intro"
+    >
+      <div class="skill-dialog-scroll">
         <div class="skill-review-header">
-            <div><p class="skill-dialog-eyebrow">CONVERSATION SKILLS</p><h2 id="conversation-skills-title">Skills</h2></div>
-            <button id="conversation-skills-close" type="button" aria-label="Close conversation skills">✕</button>
+          <div>
+            <p class="skill-dialog-eyebrow">CONVERSATION SKILLS</p>
+            <h2 id="conversation-skills-title">Skills</h2>
+          </div>
+          <button
+            id="conversation-skills-close"
+            type="button"
+            aria-label="Close conversation skills"
+          >
+            ✕
+          </button>
         </div>
         <p id="conversation-skills-chat"></p>
-        <p id="conversation-skills-intro">Activated skills are available to this conversation. “Instructions loaded previously” records a successful agent load in its history; it does not guarantee the instructions remain in the current model context.</p>
+        <p id="conversation-skills-intro">
+          Activated skills are available to this conversation. “Instructions
+          loaded previously” records a successful agent load in its history; it
+          does not guarantee the instructions remain in the current model
+          context.
+        </p>
         <p id="conversation-skills-status" role="status" aria-live="polite"></p>
         <div id="conversation-skills-list" aria-busy="false"></div>
         <section class="skill-activity" aria-labelledby="skill-activity-title">
-            <h3 id="skill-activity-title">Installation activity</h3>
-            <p class="skill-activity-intro">Saved download decisions and installation outcomes for this conversation. Activation and instruction loading are separate actions.</p>
-            <p id="skill-activity-status" role="status" aria-live="polite"></p>
-            <ol id="skill-activity-list" aria-busy="false"></ol>
+          <h3 id="skill-activity-title">Installation activity</h3>
+          <p class="skill-activity-intro">
+            Saved download decisions and installation outcomes for this
+            conversation. Activation and instruction loading are separate
+            actions.
+          </p>
+          <p id="skill-activity-status" role="status" aria-live="polite"></p>
+          <ol id="skill-activity-list" aria-busy="false"></ol>
         </section>
-        <div class="skill-review-actions"><button id="conversation-skills-refresh" type="button">Refresh skills and activity</button></div>
+        <div class="skill-review-actions">
+          <button id="conversation-skills-refresh" type="button">
+            Refresh skills and activity
+          </button>
         </div>
+      </div>
     </dialog>
-    <dialog id="skill-review-dialog" aria-labelledby="skill-review-title" aria-describedby="skill-review-intro">
-        <div class="skill-dialog-scroll">
+    <dialog
+      id="skill-review-dialog"
+      aria-labelledby="skill-review-title"
+      aria-describedby="skill-review-intro"
+    >
+      <div class="skill-dialog-scroll">
         <div class="skill-review-header">
-            <div><p class="skill-dialog-eyebrow">SKILL REVIEW</p><h2 id="skill-review-title">Review skill</h2></div>
-            <button id="skill-review-close" type="button" aria-label="Close skill review">✕</button>
+          <div>
+            <p class="skill-dialog-eyebrow">SKILL REVIEW</p>
+            <h2 id="skill-review-title">Review skill</h2>
+          </div>
+          <button
+            id="skill-review-close"
+            type="button"
+            aria-label="Close skill review"
+          >
+            ✕
+          </button>
         </div>
-        <p id="skill-review-intro">Read the candidate instructions before approving the download.</p>
+        <p id="skill-review-intro">
+          Read the candidate instructions before approving the download.
+        </p>
         <p id="skill-review-status" role="status" aria-live="polite"></p>
         <dl id="skill-review-metadata">
-            <dt>Description</dt><dd id="skill-review-description"></dd>
-            <dt>Repository</dt><dd id="skill-review-source"></dd>
-            <dt id="skill-review-revision-label">Commit</dt><dd id="skill-review-revision"></dd>
-            <dt id="skill-review-path-label">Entry point</dt><dd id="skill-review-path"></dd>
+          <dt>Description</dt>
+          <dd id="skill-review-description"></dd>
+          <dt>Repository</dt>
+          <dd id="skill-review-source"></dd>
+          <dt id="skill-review-revision-label">Commit</dt>
+          <dd id="skill-review-revision"></dd>
+          <dt id="skill-review-path-label">Entry point</dt>
+          <dd id="skill-review-path"></dd>
         </dl>
         <h3>SKILL.md</h3>
         <div class="skill-instructions-frame">
-            <pre id="skill-review-instructions" tabindex="0"></pre>
+          <pre id="skill-review-instructions" tabindex="0"></pre>
         </div>
-        <p id="skill-review-note" class="skill-review-note">This preview shows SKILL.md. Approval downloads its containing directory and supporting files at the displayed commit. Activation is separate. Scripts and dependencies are not run or installed.</p>
+        <p id="skill-review-note" class="skill-review-note">
+          This preview shows SKILL.md. Approval downloads its containing
+          directory and supporting files at the displayed commit. Activation is
+          separate. Scripts and dependencies are not run or installed.
+        </p>
         <div class="skill-review-actions">
-            <button id="skill-review-retry" type="button" hidden>Retry review</button>
-            <button id="skill-review-deny" type="button">Deny</button>
-            <button id="skill-review-approve" class="skill-primary" type="button" disabled>Approve &amp; download</button>
+          <button id="skill-review-retry" type="button" hidden>
+            Retry review
+          </button>
+          <button id="skill-review-deny" type="button">Deny</button>
+          <button
+            id="skill-review-approve"
+            class="skill-primary"
+            type="button"
+            disabled
+          >
+            Approve &amp; download
+          </button>
         </div>
-        </div>
+      </div>
     </dialog>
     <script type="module" src="/static/js/skills.js"></script>
-
-</body>
-
+  </body>
 </html>
