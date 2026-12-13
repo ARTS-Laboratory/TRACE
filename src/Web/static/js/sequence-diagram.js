@@ -708,11 +708,20 @@ function drawSequenceDiagram(sequence, layouts) {
     updateParticipantHeader,
   );
 
+  for (const activation of activations) {
+    if (activation.span.spanType !== "agent") continue;
+
+    const element = sequenceElements.activations.get(activation.span.spanId);
+
+    if (element && element !== sequenceLayers.activations.lastElementChild) {
+      sequenceLayers.activations.appendChild(element);
+    }
+  }
+
   const orderedHeaders = [...layouts].sort(
     (a, b) =>
-      b.x - a.x ||
       Number(b.participant.type !== "agent") -
-        Number(a.participant.type !== "agent"),
+        Number(a.participant.type !== "agent") || b.x - a.x,
   );
 
   for (const layout of orderedHeaders) {
