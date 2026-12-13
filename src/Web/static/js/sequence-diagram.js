@@ -65,6 +65,7 @@ const SEQUENCE_ANIMATION = {
   verticalDuration: 340,
   arrowDuration: 100,
   labelDuration: 100,
+  collapseFadeDuration: 90,
 
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
 };
@@ -481,6 +482,30 @@ function getMotionY(motion, now) {
   );
 }
 
+function getExitOpacity(motion, now) {
+  if (!motion?.exiting) {
+    return 1;
+  }
+
+  const progress = Math.max(
+    0,
+    Math.min(
+      1,
+      (now - motion.startedAt) / SEQUENCE_ANIMATION.collapseFadeDuration,
+    ),
+  );
+
+  return 1 - easeSequenceMotion(progress);
+}
+
+function getMessageOpacity(messageId, now) {
+  return getExitOpacity(messageMotion.get(messageId), now);
+}
+
+function getParticipantOpacity(participantId, now) {
+  return getExitOpacity(participantMotion.get(participantId), now);
+}
+
 function calculateMessageLayout(sequence, layouts) {
   const visibleIds = new Set(layouts.map((layout) => layout.participant.id));
 
@@ -625,7 +650,7 @@ function renderParticipantLifeline(svg, layout, diagramHeight) {
   return line;
 }
 
-function drawSequenceDiagram(sequence, layouts, messageLayouts) {
+function drawSequenceDiagram(sequence, layouts, messageLayouts, now) {
   const layoutById = new Map(
     layouts.map((layout) => [layout.participant.id, layout]),
   );
@@ -749,6 +774,41 @@ function drawSequenceDiagram(sequence, layouts, messageLayouts) {
     if (element) {
       sequenceLayers.participants.appendChild(element);
     }
+  }
+
+  updateContractionOpacity(layouts, messageLayouts, activations, now);
+}
+
+function updateContractionOpacity(layouts, messageLayouts, activations, now) {
+  // Internal lifelines.
+  for (const layout of layouts) {
+    const id = layout.participant.id;
+
+    const element = sequenceElements.lifelines.get(id);
+
+    if (!element) continue;
+
+    element.setAttribute("opacity", getParticipantOpacity(id, now));
+  }
+
+  // Internal activation rectangles.
+  for (const activation of activations) {
+    const id = activation.participantLayout.participant.id;
+
+    const element = sequenceElements.activations.get(activation.span.spanId);
+
+    if (!element) continue;
+
+    element.setAttribute("opacity", getParticipantOpacity(id, now));
+  }
+
+  // Internal arrows and their labels.
+  for (const layout of messageLayouts) {
+    const element = sequenceElements.messages.get(layout.message.id);
+
+    if (!element) continue;
+
+    element.setAttribute("opacity", getMessageOpacity(layout.message.id, now));
   }
 }
 
@@ -1344,7 +1404,7 @@ function animateSequenceFrame(now) {
     now,
   );
 
-  drawSequenceDiagram(animationSequence, layouts, messageLayouts);
+  drawSequenceDiagram(animationSequence, layouts, messageLayouts, now);
 
   if (hasActiveParticipantMotion(now) || hasActiveMessageMotion(now)) {
     sequenceAnimationFrame = requestAnimationFrame(animateSequenceFrame);
