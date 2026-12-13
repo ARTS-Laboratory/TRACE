@@ -60,6 +60,28 @@ const TOOL_COLORS = [
 
 const expandedAgents = new Set();
 
+const SEQUENCE_ANIMATION = {
+  horizontalDuration: 380,
+  verticalDuration: 340,
+  arrowDuration: 100,
+  labelDuration: 100,
+
+  easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+};
+
+let renderedJobId = null;
+let renderedConversationId = null;
+
+let sequenceSVG = null;
+let sequenceLayers = null;
+
+const sequenceElements = {
+  participants: new Map(),
+  lifelines: new Map(),
+  activations: new Map(),
+  messages: new Map(),
+};
+
 function saveSequenceSelection() {
   if (currentConversationId === null) return;
 
@@ -245,9 +267,13 @@ function renderSelectedSequence() {
   const previousScrollTop = canvas.scrollTop;
   const previousScrollLeft = canvas.scrollLeft;
 
-  canvas.replaceChildren();
+  const switchingSequence =
+    renderedJobId !== sequence?.jobId ||
+    renderedConversationId !== sequence?.conversationId;
 
   if (!sequence) {
+    resetSequenceRenderer();
+
     sequenceStatus.textContent = "";
 
     const empty = document.createElement("p");
@@ -266,8 +292,13 @@ function renderSelectedSequence() {
 
   renderSequenceDiagram(sequence);
 
-  canvas.scrollTop = previousScrollTop;
-  canvas.scrollLeft = previousScrollLeft;
+  if (switchingSequence) {
+    canvas.scrollTop = 0;
+    canvas.scrollLeft = 0;
+  } else {
+    canvas.scrollTop = previousScrollTop;
+    canvas.scrollLeft = previousScrollLeft;
+  }
 }
 
 function createSVGElement(tag, attributes = {}) {
@@ -278,6 +309,64 @@ function createSVGElement(tag, attributes = {}) {
   }
 
   return element;
+}
+
+function resetSequenceRenderer() {
+  canvas.replaceChildren();
+
+  sequenceSVG = null;
+  sequenceLayers = null;
+
+  renderedJobId = null;
+  renderedConversationId = null;
+
+  for (const elements of Object.values(sequenceElements)) {
+    elements.clear();
+  }
+}
+
+function initializeSequenceRenderer(sequence) {
+  resetSequenceRenderer();
+
+  sequenceSVG = createSVGElement("svg", {
+    class: "trace-sequence-svg",
+
+    role: "group",
+
+    "aria-label": "TRACE execution sequence diagram",
+  });
+
+  createMessageMarkers(sequenceSVG);
+
+  sequenceLayers = {
+    lifelines: createSVGElement("g", {
+      class: "trace-layer-lifelines",
+    }),
+
+    activations: createSVGElement("g", {
+      class: "trace-layer-activations",
+    }),
+
+    messages: createSVGElement("g", {
+      class: "trace-layer-messages",
+    }),
+
+    participants: createSVGElement("g", {
+      class: "trace-layer-participants",
+    }),
+  };
+
+  sequenceSVG.append(
+    sequenceLayers.lifelines,
+    sequenceLayers.activations,
+    sequenceLayers.messages,
+    sequenceLayers.participants,
+  );
+
+  canvas.appendChild(sequenceSVG);
+
+  renderedJobId = sequence.jobId;
+  renderedConversationId = sequence.conversationId;
 }
 
 function getParticipantColor(participant) {
@@ -443,6 +532,8 @@ function renderParticipantHeader(svg, layout) {
   }
 
   svg.appendChild(group);
+
+  return group;
 }
 
 function renderParticipantLifeline(svg, layout, diagramHeight) {
@@ -461,9 +552,19 @@ function renderParticipantLifeline(svg, layout, diagramHeight) {
   });
 
   svg.appendChild(line);
+
+  return line;
 }
 
 function renderSequenceDiagram(sequence) {
+  if (
+    !sequenceSVG ||
+    renderedJobId !== sequence.jobId ||
+    renderedConversationId !== sequence.conversationId
+  ) {
+    initializeSequenceRenderer(sequence);
+  }
+
   const participants = getVisibleParticipants(sequence);
 
   const layouts = calculateParticipantLayout(participants);
@@ -508,42 +609,67 @@ function renderSequenceDiagram(sequence) {
     lastActivationY + bottomPadding,
   );
 
-  const svg = createSVGElement("svg", {
-    class: "trace-sequence-svg",
+  sequenceSVG.setAttribute("width", diagramWidth);
 
-    width: diagramWidth,
-    height: diagramHeight,
+  sequenceSVG.setAttribute("height", diagramHeight);
 
-    viewBox: `0 0 ${diagramWidth} ${diagramHeight}`,
+  sequenceSVG.setAttribute("viewBox", `0 0 ${diagramWidth} ${diagramHeight}`);
 
-    role: "group",
+  // Layer 1: Lifelines.
+  reconcileElements(
+    sequenceElements.lifelines,
+    layouts,
 
-    "aria-label": "TRACE execution sequence diagram",
-  });
+    (layout) => layout.participant.id,
 
-  createMessageMarkers(svg);
+    (layout) =>
+      renderParticipantLifeline(
+        sequenceLayers.lifelines,
+        layout,
+        diagramHeight,
+      ),
 
-  // Layer 1: Participant lifelines.
-  for (const layout of layouts) {
-    renderParticipantLifeline(svg, layout, diagramHeight);
-  }
+    (element, layout) =>
+      updateParticipantLifeline(element, layout, diagramHeight),
+  );
 
-  // Layer 2: Execution activations.
-  for (const activation of activations) {
-    renderActivation(svg, activation);
-  }
+  // Layer 2: Activations.
+  reconcileElements(
+    sequenceElements.activations,
+    activations,
+
+    (activation) => activation.span.spanId,
+
+    (activation) => renderActivation(sequenceLayers.activations, activation),
+
+    updateActivation,
+  );
 
   // Layer 3: Directional messages.
-  for (const messageLayout of messageLayouts) {
-    renderMessage(svg, messageLayout, layoutById, activations);
-  }
+  reconcileElements(
+    sequenceElements.messages,
+    messageLayouts,
+
+    (layout) => layout.message.id,
+
+    (layout) =>
+      renderMessage(sequenceLayers.messages, layout, layoutById, activations),
+
+    (element, layout) =>
+      updateMessage(element, layout, layoutById, activations),
+  );
 
   // Layer 4: Participant headers.
-  for (const layout of layouts) {
-    renderParticipantHeader(svg, layout);
-  }
+  reconcileElements(
+    sequenceElements.participants,
+    layouts,
 
-  canvas.appendChild(svg);
+    (layout) => layout.participant.id,
+
+    (layout) => renderParticipantHeader(sequenceLayers.participants, layout),
+
+    updateParticipantHeader,
+  );
 }
 
 function calculateActivationLayout(sequence, layouts, messageLayouts) {
@@ -676,7 +802,9 @@ function createMessageMarkers(svg) {
     definitions.appendChild(marker);
   }
 
-  svg.appendChild(definitions);
+  svg.appendChild(rectangle);
+
+  return rectangle;
 }
 
 function getMessageEndpoint(participantLayout, otherLayout, y, activations) {
@@ -768,4 +896,177 @@ function renderMessage(svg, messageLayout, layoutById, activations) {
   group.append(line, label);
 
   svg.appendChild(group);
+
+  return group;
+}
+
+function reconcileElements(
+  elements,
+  layouts,
+  getId,
+  createElement,
+  updateElement,
+) {
+  const activeIds = new Set();
+
+  for (const layout of layouts) {
+    const id = getId(layout);
+
+    activeIds.add(id);
+
+    const existing = elements.get(id);
+
+    if (existing) {
+      updateElement(existing, layout);
+    } else {
+      const element = createElement(layout);
+
+      if (element) {
+        elements.set(id, element);
+      }
+    }
+  }
+
+  for (const [id, element] of elements) {
+    if (!activeIds.has(id)) {
+      element.remove();
+
+      elements.delete(id);
+    }
+  }
+}
+
+function updateParticipantHeader(group, layout) {
+  const { participant, x, centerX, width } = layout;
+
+  const { paddingY, participantHeight } = SEQUENCE_LAYOUT;
+
+  const rectangle = group.querySelector("rect");
+
+  const label = group.querySelector(".trace-sequence-participant-label");
+
+  const expandable =
+    participant.type === "agent" && participant.children?.length > 0;
+
+  const wasExpandable = group.classList.contains("trace-sequence-expandable");
+
+  // An agent may discover its first internal
+  // participant after its header was created.
+  if (expandable !== wasExpandable) {
+    const hadFocus = document.activeElement === group;
+
+    const replacement = renderParticipantHeader(
+      sequenceLayers.participants,
+      layout,
+    );
+
+    group.replaceWith(replacement);
+
+    sequenceElements.participants.set(participant.id, replacement);
+
+    if (hadFocus) {
+      replacement.focus({ preventScroll: true });
+    }
+
+    return;
+  }
+
+  rectangle.setAttribute("x", x);
+
+  label.setAttribute("x", expandable ? centerX - 9 : centerX);
+
+  const maxCharacters = expandable ? 16 : 19;
+
+  label.textContent =
+    participant.name.length > maxCharacters
+      ? participant.name.slice(0, maxCharacters - 1) + "…"
+      : participant.name;
+
+  group.querySelector("title").textContent = participant.name;
+
+  if (expandable) {
+    const expanded = expandedAgents.has(participant.id);
+
+    const chevron = group.querySelector(".trace-sequence-chevron");
+
+    chevron.setAttribute(
+      "d",
+      expanded ? "M-4 -2 L0 2 L4 -2" : "M-2 -4 L2 0 L-2 4",
+    );
+
+    chevron.setAttribute(
+      "transform",
+      `translate(
+        ${x + width - 16}
+        ${paddingY + participantHeight / 2}
+      )`,
+    );
+
+    group.setAttribute("aria-expanded", String(expanded));
+
+    group.setAttribute(
+      "aria-label",
+      `${expanded ? "Collapse" : "Expand"} ${participant.name}`,
+    );
+  }
+}
+
+function updateParticipantLifeline(line, layout, diagramHeight) {
+  line.setAttribute("x1", layout.centerX);
+  line.setAttribute("x2", layout.centerX);
+
+  line.setAttribute("y2", diagramHeight - SEQUENCE_LAYOUT.bottomPadding);
+}
+
+function updateActivation(rectangle, activation) {
+  const { span, participantLayout, x, y, width, height } = activation;
+
+  rectangle.setAttribute("x", x);
+  rectangle.setAttribute("y", y);
+
+  rectangle.setAttribute("width", width);
+  rectangle.setAttribute("height", height);
+
+  rectangle.setAttribute("data-status", span.status);
+
+  const tooltip = rectangle.querySelector("title");
+
+  tooltip.textContent = [
+    span.name ?? participantLayout.participant.name,
+    `Status: ${span.status}`,
+    `Duration: ${formatDuration(span.duration)}`,
+  ].join("\n");
+}
+
+function updateMessage(group, messageLayout, layoutById, activations) {
+  const { message, y } = messageLayout;
+
+  const source = layoutById.get(message.from);
+
+  const destination = layoutById.get(message.to);
+
+  if (!source || !destination) return;
+
+  const x1 = getMessageEndpoint(source, destination, y, activations);
+
+  const x2 = getMessageEndpoint(destination, source, y, activations);
+
+  const line = group.querySelector(".trace-sequence-message-line");
+
+  const label = group.querySelector(".trace-sequence-message-label");
+
+  line.setAttribute("x1", x1);
+  line.setAttribute("x2", x2);
+
+  line.setAttribute("y1", y);
+  line.setAttribute("y2", y);
+
+  label.setAttribute("x", (x1 + x2) / 2);
+
+  label.setAttribute("y", y - SEQUENCE_LAYOUT.messageLabelOffset);
+
+  label.textContent =
+    message.type === "return" && Number.isFinite(message.duration)
+      ? `${message.label} · ${formatDuration(message.duration)}`
+      : message.label;
 }
