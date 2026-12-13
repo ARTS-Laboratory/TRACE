@@ -2913,3 +2913,20 @@ body.trace-maximized {
 #conversation-list::-webkit-scrollbar-button {
   display: none;
 }
+
+/* =========================================
+   TRACE — Workspace Resize Animation
+   Phase 5C.5.1.1C
+   ========================================= */
+
+body.trace-open #trace-panel.trace-resizing {
+  overflow: hidden;
+  z-index: 500;
+  transition: none;
+}
+
+#trace-panel.trace-resizing #trace-timeline,
+#trace-panel.trace-resizing #trace-workspace,
+#trace-panel.trace-resizing #trace-files {
+  pointer-events: none;
+}

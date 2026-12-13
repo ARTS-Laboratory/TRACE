@@ -18,6 +18,12 @@ const minimizeButton = document.getElementById("trace-minimize");
 
 let closeAnimation = null;
 let openFrame = null;
+let workspaceAnimation = null;
+let workspaceContentAnimations = [];
+
+const WORKSPACE_ANIMATION_DURATION = 320;
+const WORKSPACE_ANIMATION_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+
 let timelineEvents = [];
 let timelineConversationId = null;
 let sequenceData = null;
@@ -80,7 +86,8 @@ function initializeTimelineScrolling() {
     () => {
       if (
         !document.body.classList.contains("trace-open") ||
-        document.body.classList.contains("trace-maximized")
+        document.body.classList.contains("trace-maximized") ||
+        workspaceAnimation !== null
       ) {
         return;
       }
@@ -105,7 +112,7 @@ export function initializeTimeline() {
 
   toggle.addEventListener("click", toggleTimeline);
 
-  maximizeButton.addEventListener("click", maximizeTimeline);
+  maximizeButton.addEventListener("click", () => maximizeTimeline());
 
   minimizeButton.addEventListener("click", () => minimizeTimeline());
 
@@ -134,47 +141,147 @@ function toggleTimeline() {
   }
 }
 
-function maximizeTimeline() {
-  if (!document.body.classList.contains("trace-open")) {
+function cancelWorkspaceAnimation() {
+  if (workspaceAnimation !== null) {
+    workspaceAnimation.cancel();
+    workspaceAnimation = null;
+  }
+
+  for (const animation of workspaceContentAnimations) {
+    animation.cancel();
+  }
+
+  workspaceContentAnimations = [];
+
+  panel.classList.remove("trace-resizing");
+}
+
+function animateWorkspaceChange(changeLayout, animate = true) {
+  const start = panel.getBoundingClientRect();
+
+  cancelWorkspaceAnimation();
+
+  const reducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
+
+  if (!animate || reducedMotion) {
+    changeLayout();
+    return;
+  }
+
+  panel.classList.add("trace-resizing");
+
+  changeLayout();
+
+  const end = panel.getBoundingClientRect();
+
+  const geometry = (rect) => ({
+    top: `${rect.top}px`,
+    left: `${rect.left}px`,
+    right: "auto",
+    bottom: "auto",
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+    maxHeight: "none",
+  });
+
+  const animation = panel.animate([geometry(start), geometry(end)], {
+    duration: WORKSPACE_ANIMATION_DURATION,
+    easing: WORKSPACE_ANIMATION_EASING,
+    fill: "both",
+  });
+
+  workspaceAnimation = animation;
+
+  const maximized = document.body.classList.contains("trace-maximized");
+
+  const visibleContent = maximized
+    ? [document.getElementById("trace-workspace")]
+    : [timelineContainer, document.getElementById("trace-files")];
+
+  workspaceContentAnimations = visibleContent.filter(Boolean).map((element) =>
+    element.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: 200,
+      delay: 120,
+      easing: "ease-out",
+      fill: "both",
+    }),
+  );
+
+  animation.finished
+    .then(() => {
+      if (workspaceAnimation !== animation) return;
+
+      cancelWorkspaceAnimation();
+
+      if (!document.body.classList.contains("trace-maximized")) {
+        timelineContainer.scrollTop = timelineFollowLatest
+          ? timelineContainer.scrollHeight
+          : lastTimelineScrollTop;
+      }
+
+      saveTraceState();
+    })
+    .catch(() => {
+      // A subsequent transition interrupted this animation.
+    });
+}
+
+function maximizeTimeline(animate = true) {
+  if (
+    !document.body.classList.contains("trace-open") ||
+    document.body.classList.contains("trace-maximized")
+  ) {
     return;
   }
 
   lastTimelineScrollTop = timelineContainer.scrollTop;
-  document.body.classList.add("trace-maximized");
 
-  maximizeButton.hidden = true;
-  minimizeButton.hidden = false;
+  animateWorkspaceChange(() => {
+    document.body.classList.add("trace-maximized");
 
-  maximizeButton.setAttribute("aria-expanded", "true");
+    maximizeButton.hidden = true;
+    minimizeButton.hidden = false;
 
-  showSequenceWorkspace();
+    maximizeButton.setAttribute("aria-expanded", "true");
 
-  minimizeButton.focus();
+    showSequenceWorkspace();
+  }, animate);
+
+  minimizeButton.focus({ preventScroll: true });
+
   saveTraceState();
 }
-
-function minimizeTimeline(restoreFocus = true) {
+function minimizeTimeline(restoreFocus = true, animate = true) {
   const wasMaximized = document.body.classList.contains("trace-maximized");
 
-  document.body.classList.remove("trace-maximized");
+  const changeLayout = () => {
+    document.body.classList.remove("trace-maximized");
 
-  maximizeButton.hidden = false;
-  minimizeButton.hidden = true;
+    maximizeButton.hidden = false;
+    minimizeButton.hidden = true;
 
-  maximizeButton.setAttribute("aria-expanded", "false");
+    maximizeButton.setAttribute("aria-expanded", "false");
 
-  hideSequenceWorkspace();
+    hideSequenceWorkspace();
+  };
 
   if (wasMaximized) {
+    animateWorkspaceChange(changeLayout, animate);
+
     timelineContainer.scrollTop = timelineFollowLatest
       ? timelineContainer.scrollHeight
       : lastTimelineScrollTop;
 
     saveTraceState();
+  } else {
+    cancelWorkspaceAnimation();
+    changeLayout();
   }
 
   if (wasMaximized && restoreFocus) {
-    maximizeButton.focus();
+    maximizeButton.focus({ preventScroll: true });
   }
 }
 
@@ -220,7 +327,7 @@ function closeTimeline() {
     openFrame = null;
   }
 
-  minimizeTimeline(false);
+  minimizeTimeline(false, false);
 
   document.body.classList.remove("trace-open");
 
@@ -294,7 +401,7 @@ export async function restoreTraceState(savedState) {
       : lastTimelineScrollTop;
 
     if (savedState.traceMaximized === true) {
-      maximizeTimeline();
+      maximizeTimeline(false);
     }
   } finally {
     tracePersistenceEnabled = true;
