@@ -24,9 +24,13 @@ const SEQUENCE_LAYOUT = {
   participantHeight: 36,
   participantGap: 80,
 
-  messageGap: 48,
-  bottomPadding: 40,
+  activationWidth: 12,
 
+  messageGap: 48,
+  messageStartGap: 48,
+  messageLabelOffset: 9,
+
+  bottomPadding: 40,
   minimumHeight: 500,
 };
 
@@ -319,6 +323,24 @@ function calculateParticipantLayout(participants) {
   });
 }
 
+function calculateMessageLayout(sequence, layouts) {
+  const visibleIds = new Set(layouts.map((layout) => layout.participant.id));
+
+  const { paddingY, participantHeight, messageStartGap, messageGap } =
+    SEQUENCE_LAYOUT;
+
+  const firstY = paddingY + participantHeight + messageStartGap;
+
+  return sequence.messages
+    .filter(
+      (message) => visibleIds.has(message.from) && visibleIds.has(message.to),
+    )
+    .map((message, index) => ({
+      message,
+      y: firstY + index * messageGap,
+    }));
+}
+
 function renderParticipantHeader(svg, layout) {
   const { participant, x, centerX, width } = layout;
 
@@ -446,11 +468,22 @@ function renderSequenceDiagram(sequence) {
 
   const layouts = calculateParticipantLayout(participants);
 
+  const layoutById = new Map(
+    layouts.map((layout) => [layout.participant.id, layout]),
+  );
+
+  const messageLayouts = calculateMessageLayout(sequence, layouts);
+
+  const activations = calculateActivationLayout(
+    sequence,
+    layouts,
+    messageLayouts,
+  );
+
   const {
     paddingX,
     paddingY,
     participantHeight,
-    messageGap,
     bottomPadding,
     minimumHeight,
   } = SEQUENCE_LAYOUT;
@@ -461,13 +494,18 @@ function renderSequenceDiagram(sequence) {
     ? lastParticipant.x + lastParticipant.width + paddingX
     : paddingX * 2;
 
+  const lastMessageY =
+    messageLayouts[messageLayouts.length - 1]?.y ??
+    paddingY + participantHeight;
+
+  const lastActivationY = activations.reduce(
+    (maximum, activation) => Math.max(maximum, activation.endY),
+    lastMessageY,
+  );
+
   const diagramHeight = Math.max(
     minimumHeight,
-
-    paddingY +
-      participantHeight +
-      sequence.messages.length * messageGap +
-      bottomPadding,
+    lastActivationY + bottomPadding,
   );
 
   const svg = createSVGElement("svg", {
@@ -479,18 +517,255 @@ function renderSequenceDiagram(sequence) {
     viewBox: `0 0 ${diagramWidth} ${diagramHeight}`,
 
     role: "group",
+
     "aria-label": "TRACE execution sequence diagram",
   });
 
-  // Lifelines form the background layer.
+  createMessageMarkers(svg);
+
+  // Layer 1: Participant lifelines.
   for (const layout of layouts) {
     renderParticipantLifeline(svg, layout, diagramHeight);
   }
 
-  // Participant headers form the foreground layer.
+  // Layer 2: Execution activations.
+  for (const activation of activations) {
+    renderActivation(svg, activation);
+  }
+
+  // Layer 3: Directional messages.
+  for (const messageLayout of messageLayouts) {
+    renderMessage(svg, messageLayout, layoutById, activations);
+  }
+
+  // Layer 4: Participant headers.
   for (const layout of layouts) {
     renderParticipantHeader(svg, layout);
   }
 
   canvas.appendChild(svg);
+}
+
+function calculateActivationLayout(sequence, layouts, messageLayouts) {
+  const participantBySpan = new Map();
+  const messageById = new Map();
+
+  for (const layout of layouts) {
+    for (const spanId of layout.participant.spanIds ?? []) {
+      participantBySpan.set(spanId, layout);
+    }
+  }
+
+  for (const layout of messageLayouts) {
+    messageById.set(layout.message.id, layout);
+  }
+
+  const lastMessage = messageLayouts[messageLayouts.length - 1];
+
+  const activations = [];
+
+  for (const span of sequence.spans) {
+    const participantLayout = participantBySpan.get(span.spanId);
+
+    if (!participantLayout) continue;
+
+    const start = messageById.get(`${span.spanId}:start`);
+
+    const end = messageById.get(`${span.spanId}:end`);
+
+    if (!start) continue;
+
+    const startY = start.y;
+
+    const endY = end
+      ? end.y
+      : Math.max(
+          startY + SEQUENCE_LAYOUT.messageGap,
+          (lastMessage?.y ?? startY) + SEQUENCE_LAYOUT.messageGap,
+        );
+
+    activations.push({
+      span,
+      participantLayout,
+
+      x: participantLayout.centerX - SEQUENCE_LAYOUT.activationWidth / 2,
+
+      y: startY,
+
+      width: SEQUENCE_LAYOUT.activationWidth,
+
+      height: endY - startY,
+      endY,
+    });
+  }
+
+  return activations;
+}
+
+function renderActivation(svg, activation) {
+  const { span, participantLayout, x, y, width, height } = activation;
+
+  const colors = getParticipantColor(participantLayout.participant);
+
+  const rectangle = createSVGElement("rect", {
+    x,
+    y,
+    width,
+    height,
+
+    fill: colors.fill,
+    stroke: colors.stroke,
+
+    class: "trace-sequence-activation",
+
+    "data-span-id": span.spanId,
+    "data-span-type": span.spanType,
+    "data-status": span.status,
+
+    "data-participant-id": participantLayout.participant.id,
+  });
+
+  const tooltip = createSVGElement("title");
+
+  tooltip.textContent = [
+    span.name ?? participantLayout.participant.name,
+    `Status: ${span.status}`,
+    `Duration: ${formatDuration(span.duration)}`,
+  ].join("\n");
+
+  rectangle.appendChild(tooltip);
+
+  svg.appendChild(rectangle);
+}
+
+function createMessageMarkers(svg) {
+  const definitions = createSVGElement("defs");
+
+  const markers = [
+    ["trace-arrow-default", "#bbb"],
+    ["trace-arrow-failed", "#e08080"],
+    ["trace-arrow-cancelled", "#e0ae62"],
+  ];
+
+  for (const [id, color] of markers) {
+    const marker = createSVGElement("marker", {
+      id,
+
+      markerWidth: 9,
+      markerHeight: 9,
+
+      refX: 8,
+      refY: 4,
+
+      orient: "auto",
+
+      markerUnits: "userSpaceOnUse",
+      viewBox: "0 0 9 8",
+    });
+
+    const arrow = createSVGElement("path", {
+      d: "M1 0 L8 4 L1 8",
+
+      fill: "none",
+      stroke: color,
+      "stroke-width": 1.3,
+      "stroke-linejoin": "round",
+    });
+
+    marker.appendChild(arrow);
+    definitions.appendChild(marker);
+  }
+
+  svg.appendChild(definitions);
+}
+
+function getMessageEndpoint(participantLayout, otherLayout, y, activations) {
+  const active = activations.some(
+    (activation) =>
+      activation.participantLayout.participant.id ===
+        participantLayout.participant.id &&
+      y >= activation.y &&
+      y <= activation.endY,
+  );
+
+  if (!active) {
+    return participantLayout.centerX;
+  }
+
+  const direction = Math.sign(otherLayout.centerX - participantLayout.centerX);
+
+  return (
+    participantLayout.centerX +
+    (direction * SEQUENCE_LAYOUT.activationWidth) / 2
+  );
+}
+
+function renderMessage(svg, messageLayout, layoutById, activations) {
+  const { message, y } = messageLayout;
+
+  const source = layoutById.get(message.from);
+  const destination = layoutById.get(message.to);
+
+  if (!source || !destination) return;
+
+  const x1 = getMessageEndpoint(source, destination, y, activations);
+
+  const x2 = getMessageEndpoint(destination, source, y, activations);
+
+  const isReturn = message.type === "return";
+
+  let markerId = "trace-arrow-default";
+
+  if (message.status === "failed") {
+    markerId = "trace-arrow-failed";
+  } else if (
+    message.status === "cancelled" ||
+    message.status === "interrupted"
+  ) {
+    markerId = "trace-arrow-cancelled";
+  }
+
+  const group = createSVGElement("g", {
+    class: "trace-sequence-message",
+
+    "data-message-id": message.id,
+    "data-span-id": message.spanId,
+    "data-message-type": message.type,
+    "data-status": message.status ?? "request",
+  });
+
+  const line = createSVGElement("line", {
+    x1,
+    x2,
+
+    y1: y,
+    y2: y,
+
+    class: "trace-sequence-message-line",
+
+    "marker-end": `url(#${markerId})`,
+  });
+
+  if (isReturn) {
+    line.setAttribute("stroke-dasharray", "5 4");
+  }
+
+  const label = createSVGElement("text", {
+    x: (x1 + x2) / 2,
+
+    y: y - SEQUENCE_LAYOUT.messageLabelOffset,
+
+    class: "trace-sequence-message-label",
+
+    "text-anchor": "middle",
+  });
+
+  label.textContent =
+    isReturn && Number.isFinite(message.duration)
+      ? `${message.label} · ${formatDuration(message.duration)}`
+      : message.label;
+
+  group.append(line, label);
+
+  svg.appendChild(group);
 }

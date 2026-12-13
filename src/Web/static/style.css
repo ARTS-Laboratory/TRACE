@@ -3003,3 +3003,79 @@ body.trace-open #trace-panel.trace-resizing {
 #trace-sequence-canvas:hover {
   scrollbar-color: #707070 transparent;
 }
+
+/* =========================================
+   TRACE — Execution Graphics
+   Phase 5C.5.3
+   ========================================= */
+
+/* Activation rectangles */
+
+.trace-sequence-activation {
+  stroke-width: 1px;
+}
+
+.trace-sequence-activation[data-status="running"] {
+  stroke: #e0ae62;
+  stroke-dasharray: 4 3;
+}
+
+.trace-sequence-activation[data-status="failed"] {
+  stroke: #e08080;
+  stroke-width: 1.5px;
+}
+
+.trace-sequence-activation[data-status="cancelled"],
+.trace-sequence-activation[data-status="interrupted"] {
+  stroke: #e0ae62;
+  stroke-width: 1.5px;
+}
+
+/* Directional messages */
+
+.trace-sequence-message-line {
+  stroke: #bbb;
+  stroke-width: 1.2px;
+  fill: none;
+}
+
+.trace-sequence-message-label {
+  fill: #ccc;
+
+  font-size: 11px;
+  font-weight: 400;
+
+  paint-order: stroke;
+  stroke: #303030;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+
+  pointer-events: none;
+}
+
+.trace-sequence-message[data-message-type="return"]
+  .trace-sequence-message-label {
+  fill: #aaa;
+}
+
+/* Exceptional execution outcomes */
+
+.trace-sequence-message[data-status="failed"] .trace-sequence-message-line {
+  stroke: #e08080;
+}
+
+.trace-sequence-message[data-status="failed"] .trace-sequence-message-label {
+  fill: #e08080;
+}
+
+.trace-sequence-message[data-status="cancelled"] .trace-sequence-message-line,
+.trace-sequence-message[data-status="interrupted"]
+  .trace-sequence-message-line {
+  stroke: #e0ae62;
+}
+
+.trace-sequence-message[data-status="cancelled"] .trace-sequence-message-label,
+.trace-sequence-message[data-status="interrupted"]
+  .trace-sequence-message-label {
+  fill: #e0ae62;
+}
