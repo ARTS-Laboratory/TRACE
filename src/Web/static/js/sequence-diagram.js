@@ -56,7 +56,7 @@ const PARTICIPANT_COLORS = {
   },
 };
 
-const TOOL_ACCENT_COLORS = [
+const TOOL_COLORS = [
   { fill: "#ff6188", stroke: "#ff819f" },
   { fill: "#fc9867", stroke: "#fdad85" },
   { fill: "#ffd866", stroke: "#ffe085" },
