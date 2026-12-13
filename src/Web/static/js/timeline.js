@@ -2,8 +2,18 @@ import { state } from "./state.js";
 import { renderToolMetadata } from "./tool-details.js";
 import { reconstructSequences } from "./sequence-data.js";
 
+import {
+  initializeSequenceWorkspace,
+  updateSequenceWorkspace,
+  showSequenceWorkspace,
+  hideSequenceWorkspace,
+  clearSequenceWorkspace,
+} from "./sequence-diagram.js";
+
 const panel = document.getElementById("trace-panel");
 const toggle = document.getElementById("trace-toggle");
+const maximizeButton = document.getElementById("trace-maximize");
+const minimizeButton = document.getElementById("trace-minimize");
 
 let closeAnimation = null;
 let openFrame = null;
@@ -54,14 +64,32 @@ function initializeTimelineScrolling() {
 }
 
 export function initializeTimeline() {
-  if (!panel || !toggle) {
+  if (!panel || !toggle || !maximizeButton || !minimizeButton) {
     console.error("TRACE panel elements not found.");
     return;
   }
 
   toggle.addEventListener("click", toggleTimeline);
+
+  maximizeButton.addEventListener("click", maximizeTimeline);
+
+  minimizeButton.addEventListener("click", () => minimizeTimeline());
+
+  document.addEventListener("keydown", (event) => {
+    if (
+      event.key === "Escape" &&
+      document.body.classList.contains("trace-maximized")
+    ) {
+      minimizeTimeline();
+    }
+  });
+
+  initializeSequenceWorkspace();
   initializeTimelineScrolling();
+
   updateTimelineVisibility("chat");
+
+  window.lucide?.createIcons();
 }
 
 function toggleTimeline() {
@@ -69,6 +97,40 @@ function toggleTimeline() {
     closeTimeline();
   } else {
     openTimeline();
+  }
+}
+
+function maximizeTimeline() {
+  if (!document.body.classList.contains("trace-open")) {
+    return;
+  }
+
+  document.body.classList.add("trace-maximized");
+
+  maximizeButton.hidden = true;
+  minimizeButton.hidden = false;
+
+  maximizeButton.setAttribute("aria-expanded", "true");
+
+  showSequenceWorkspace();
+
+  minimizeButton.focus();
+}
+
+function minimizeTimeline(restoreFocus = true) {
+  const wasMaximized = document.body.classList.contains("trace-maximized");
+
+  document.body.classList.remove("trace-maximized");
+
+  maximizeButton.hidden = false;
+  minimizeButton.hidden = true;
+
+  maximizeButton.setAttribute("aria-expanded", "false");
+
+  hideSequenceWorkspace();
+
+  if (wasMaximized && restoreFocus) {
+    maximizeButton.focus();
   }
 }
 
@@ -95,6 +157,7 @@ export function openTimeline() {
 }
 
 function closeTimeline() {
+  minimizeTimeline(false);
   if (!document.body.classList.contains("trace-open")) {
     return;
   }
@@ -320,6 +383,8 @@ export function renderTimelineHistory(conversation) {
   };
 
   console.debug("TRACE sequence data:", sequenceData);
+
+  updateSequenceWorkspace(sequenceData, conversation);
 
   timelineContainer.replaceChildren();
 
@@ -762,6 +827,7 @@ export function clearTimeline() {
   expandedTools.clear();
   timelineFollowLatest = true;
   sequenceData = null;
+  clearSequenceWorkspace();
 
   // Remove the previous conversation's timeline.
   timelineContainer.replaceChildren();

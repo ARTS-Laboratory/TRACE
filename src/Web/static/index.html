@@ -216,7 +216,52 @@
       <aside id="trace-panel" aria-labelledby="trace-title" hidden>
         <header id="trace-header">
           <h2 id="trace-title">TRACE</h2>
+
+          <div id="trace-header-actions">
+            <button
+              id="trace-maximize"
+              type="button"
+              title="Enlarge TRACE"
+              aria-label="Enlarge TRACE"
+              aria-controls="trace-workspace"
+              aria-expanded="false"
+            >
+              <i data-lucide="maximize-2"></i>
+            </button>
+
+            <button
+              id="trace-minimize"
+              type="button"
+              title="Minimize TRACE"
+              aria-label="Minimize TRACE"
+              hidden
+            >
+              <i data-lucide="minimize-2"></i>
+            </button>
+          </div>
         </header>
+
+        <section id="trace-workspace" hidden>
+          <div id="trace-workspace-toolbar">
+            <div id="trace-response-selector">
+              <label for="trace-sequence-select"> Response </label>
+
+              <select id="trace-sequence-select"></select>
+            </div>
+
+            <div
+              id="trace-sequence-status"
+              role="status"
+              aria-live="polite"
+            ></div>
+          </div>
+
+          <div id="trace-workspace-content">
+            <div id="trace-sequence-canvas">
+              <p id="trace-sequence-empty">No sequence data available.</p>
+            </div>
+          </div>
+        </section>
 
         <div id="trace-timeline">
           <p id="trace-empty">No execution events yet.</p>
