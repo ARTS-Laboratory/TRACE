@@ -82,6 +82,13 @@ const sequenceElements = {
   messages: new Map(),
 };
 
+let sequenceAnimationFrame = null;
+let animationSequence = null;
+
+let renderImmediately = true;
+
+const participantMotion = new Map();
+
 function saveSequenceSelection() {
   if (currentConversationId === null) return;
 
@@ -198,12 +205,16 @@ export function updateSequenceWorkspace(data, conversation) {
 }
 
 export function showSequenceWorkspace() {
+  renderImmediately = true;
+
   workspace.hidden = false;
 
   renderSequenceWorkspace();
 }
 
 export function hideSequenceWorkspace() {
+  stopSequenceAnimation();
+
   workspace.hidden = true;
 }
 
@@ -312,6 +323,13 @@ function createSVGElement(tag, attributes = {}) {
 }
 
 function resetSequenceRenderer() {
+  stopSequenceAnimation();
+
+  participantMotion.clear();
+
+  animationSequence = null;
+
+  renderImmediately = true;
   canvas.replaceChildren();
 
   sequenceSVG = null;
@@ -410,6 +428,38 @@ function calculateParticipantLayout(participants) {
       width: participantWidth,
     };
   });
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function interpolate(start, end, progress) {
+  return start + (end - start) * progress;
+}
+
+function easeSequenceMotion(progress) {
+  return 1 - Math.pow(1 - progress, 3);
+}
+
+function getMotionProgress(motion, now) {
+  return Math.max(
+    0,
+    Math.min(
+      1,
+      (now - motion.startedAt) / SEQUENCE_ANIMATION.horizontalDuration,
+    ),
+  );
+}
+
+function getMotionX(motion, now) {
+  const progress = getMotionProgress(motion, now);
+
+  return interpolate(
+    motion.fromX,
+    motion.targetX,
+    easeSequenceMotion(progress),
+  );
 }
 
 function calculateMessageLayout(sequence, layouts) {
@@ -556,19 +606,7 @@ function renderParticipantLifeline(svg, layout, diagramHeight) {
   return line;
 }
 
-function renderSequenceDiagram(sequence) {
-  if (
-    !sequenceSVG ||
-    renderedJobId !== sequence.jobId ||
-    renderedConversationId !== sequence.conversationId
-  ) {
-    initializeSequenceRenderer(sequence);
-  }
-
-  const participants = getVisibleParticipants(sequence);
-
-  const layouts = calculateParticipantLayout(participants);
-
+function drawSequenceDiagram(sequence, layouts) {
   const layoutById = new Map(
     layouts.map((layout) => [layout.participant.id, layout]),
   );
@@ -589,11 +627,10 @@ function renderSequenceDiagram(sequence) {
     minimumHeight,
   } = SEQUENCE_LAYOUT;
 
-  const lastParticipant = layouts[layouts.length - 1];
-
-  const diagramWidth = lastParticipant
-    ? lastParticipant.x + lastParticipant.width + paddingX
-    : paddingX * 2;
+  const diagramWidth = layouts.reduce(
+    (maximum, layout) => Math.max(maximum, layout.x + layout.width + paddingX),
+    paddingX * 2,
+  );
 
   const lastMessageY =
     messageLayouts[messageLayouts.length - 1]?.y ??
@@ -670,6 +707,21 @@ function renderSequenceDiagram(sequence) {
 
     updateParticipantHeader,
   );
+
+  const orderedHeaders = [...layouts].sort(
+    (a, b) =>
+      b.x - a.x ||
+      Number(b.participant.type !== "agent") -
+        Number(a.participant.type !== "agent"),
+  );
+
+  for (const layout of orderedHeaders) {
+    const element = sequenceElements.participants.get(layout.participant.id);
+
+    if (element) {
+      sequenceLayers.participants.appendChild(element);
+    }
+  }
 }
 
 function calculateActivationLayout(sequence, layouts, messageLayouts) {
@@ -1070,4 +1122,226 @@ function updateMessage(group, messageLayout, layoutById, activations) {
     message.type === "return" && Number.isFinite(message.duration)
       ? `${message.label} · ${formatDuration(message.duration)}`
       : message.label;
+}
+
+function getParentAgentId(sequence, participantId) {
+  for (const participant of sequence.participants) {
+    if (participant.children?.some((child) => child.id === participantId)) {
+      return participant.id;
+    }
+  }
+
+  return null;
+}
+
+function getParticipantOrigin(sequence, layout, targetLayouts, now) {
+  const parentId = getParentAgentId(sequence, layout.participant.id);
+
+  if (!parentId) {
+    return layout.x;
+  }
+
+  const parentMotion = participantMotion.get(parentId);
+
+  const parentLayout = targetLayouts.find(
+    (item) => item.participant.id === parentId,
+  );
+
+  const parentX = parentMotion
+    ? getMotionX(parentMotion, now)
+    : (parentLayout?.x ?? layout.x);
+
+  const index = targetLayouts.findIndex(
+    (item) => item.participant.id === layout.participant.id,
+  );
+
+  const previous = targetLayouts[index - 1];
+
+  if (!previous) {
+    return parentX;
+  }
+
+  const previousMotion = participantMotion.get(previous.participant.id);
+
+  if (previousMotion && !previousMotion.exiting) {
+    return getMotionX(previousMotion, now);
+  }
+
+  return parentX;
+}
+
+function reconcileParticipantMotion(
+  sequence,
+  targetLayouts,
+  now,
+  immediate = false,
+) {
+  const targetById = new Map(
+    targetLayouts.map((layout) => [layout.participant.id, layout]),
+  );
+
+  if (immediate || prefersReducedMotion()) {
+    participantMotion.clear();
+
+    for (const layout of targetLayouts) {
+      participantMotion.set(layout.participant.id, {
+        layout,
+        fromX: layout.x,
+        targetX: layout.x,
+        startedAt: now - SEQUENCE_ANIMATION.horizontalDuration,
+        exiting: false,
+      });
+    }
+
+    return;
+  }
+
+  // Create or update visible participants.
+  for (const layout of targetLayouts) {
+    const id = layout.participant.id;
+
+    const existing = participantMotion.get(id);
+
+    if (!existing) {
+      const origin = getParticipantOrigin(sequence, layout, targetLayouts, now);
+
+      participantMotion.set(id, {
+        layout,
+        fromX: origin,
+        targetX: layout.x,
+        startedAt: now,
+        exiting: false,
+      });
+
+      continue;
+    }
+
+    // Always retain the latest participant metadata.
+    existing.layout = layout;
+
+    // Do not restart an unchanged animation.
+    if (existing.targetX === layout.x && !existing.exiting) {
+      continue;
+    }
+
+    existing.fromX = getMotionX(existing, now);
+
+    existing.targetX = layout.x;
+    existing.startedAt = now;
+    existing.exiting = false;
+  }
+
+  // Animate participants that are being collapsed.
+  for (const [id, motion] of participantMotion) {
+    if (targetById.has(id)) continue;
+
+    const parentId = getParentAgentId(sequence, id);
+
+    const parentLayout = targetById.get(parentId);
+
+    if (!parentLayout) {
+      participantMotion.delete(id);
+      continue;
+    }
+
+    if (motion.exiting && motion.targetX === parentLayout.x) {
+      continue;
+    }
+
+    motion.fromX = getMotionX(motion, now);
+
+    motion.targetX = parentLayout.x;
+    motion.startedAt = now;
+    motion.exiting = true;
+  }
+}
+
+function getAnimatedParticipantLayouts(now) {
+  const layouts = [];
+
+  for (const [id, motion] of participantMotion) {
+    const progress = getMotionProgress(motion, now);
+
+    if (motion.exiting && progress >= 1) {
+      participantMotion.delete(id);
+      continue;
+    }
+
+    const x = getMotionX(motion, now);
+
+    layouts.push({
+      ...motion.layout,
+
+      x,
+
+      centerX: x + motion.layout.width / 2,
+    });
+  }
+
+  return layouts;
+}
+
+function hasActiveParticipantMotion(now) {
+  for (const motion of participantMotion.values()) {
+    if (getMotionProgress(motion, now) < 1) {
+      return true;
+    }
+  }
+
+  return false;
+}
+function stopSequenceAnimation() {
+  if (sequenceAnimationFrame !== null) {
+    cancelAnimationFrame(sequenceAnimationFrame);
+
+    sequenceAnimationFrame = null;
+  }
+}
+
+function animateSequenceFrame(now) {
+  sequenceAnimationFrame = null;
+
+  if (!animationSequence || !sequenceSVG || workspace.hidden) {
+    return;
+  }
+
+  const layouts = getAnimatedParticipantLayouts(now);
+
+  drawSequenceDiagram(animationSequence, layouts);
+
+  if (hasActiveParticipantMotion(now)) {
+    sequenceAnimationFrame = requestAnimationFrame(animateSequenceFrame);
+  }
+}
+
+function renderSequenceDiagram(sequence) {
+  const switchingSequence =
+    !sequenceSVG ||
+    renderedJobId !== sequence.jobId ||
+    renderedConversationId !== sequence.conversationId;
+
+  if (switchingSequence) {
+    initializeSequenceRenderer(sequence);
+  }
+
+  animationSequence = sequence;
+
+  const targetLayouts = calculateParticipantLayout(
+    getVisibleParticipants(sequence),
+  );
+
+  const now = performance.now();
+
+  reconcileParticipantMotion(
+    sequence,
+    targetLayouts,
+    now,
+    switchingSequence || renderImmediately,
+  );
+
+  renderImmediately = false;
+
+  stopSequenceAnimation();
+
+  animateSequenceFrame(now);
 }
