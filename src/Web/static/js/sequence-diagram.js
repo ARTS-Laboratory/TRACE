@@ -63,8 +63,8 @@ const expandedAgents = new Set();
 const SEQUENCE_ANIMATION = {
   horizontalDuration: 380,
   verticalDuration: 340,
-  arrowDuration: 100,
-  labelDuration: 100,
+  arrowDuration: 50,
+  labelDuration: 50,
   collapseFadeDuration: 90,
 
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -90,6 +90,8 @@ let renderImmediately = true;
 
 const participantMotion = new Map();
 const messageMotion = new Map();
+const arrowMotion = new Map();
+const knownMessageIds = new Set();
 
 function saveSequenceSelection() {
   if (currentConversationId === null) return;
@@ -329,6 +331,8 @@ function resetSequenceRenderer() {
 
   participantMotion.clear();
   messageMotion.clear();
+  arrowMotion.clear();
+  knownMessageIds.clear();
 
   animationSequence = null;
 
@@ -777,6 +781,7 @@ function drawSequenceDiagram(sequence, layouts, messageLayouts, now) {
   }
 
   updateContractionOpacity(layouts, messageLayouts, activations, now);
+  updateArrowAnimations(messageLayouts, layoutById, activations, now);
 }
 
 function updateContractionOpacity(layouts, messageLayouts, activations, now) {
@@ -809,6 +814,43 @@ function updateContractionOpacity(layouts, messageLayouts, activations, now) {
     if (!element) continue;
 
     element.setAttribute("opacity", getMessageOpacity(layout.message.id, now));
+  }
+}
+
+function updateArrowAnimations(messageLayouts, layoutById, activations, now) {
+  for (const layout of messageLayouts) {
+    const { message, y } = layout;
+
+    const group = sequenceElements.messages.get(message.id);
+
+    if (!group) continue;
+
+    const source = layoutById.get(message.from);
+
+    const destination = layoutById.get(message.to);
+
+    if (!source || !destination) continue;
+
+    const x1 = getMessageEndpoint(source, destination, y, activations);
+
+    const x2 = getMessageEndpoint(destination, source, y, activations);
+
+    const progress = getArrowProgress(message.id, now);
+
+    const labelProgress = getLabelProgress(message.id, now);
+
+    const line = group.querySelector(".trace-sequence-message-line");
+
+    const label = group.querySelector(".trace-sequence-message-label");
+
+    const animatedX2 = interpolate(x1, x2, progress);
+
+    line.setAttribute("x1", x1);
+    line.setAttribute("x2", animatedX2);
+
+    line.setAttribute("opacity", progress > 0 ? 1 : 0);
+
+    label.setAttribute("opacity", labelProgress);
   }
 }
 
@@ -1406,7 +1448,13 @@ function animateSequenceFrame(now) {
 
   drawSequenceDiagram(animationSequence, layouts, messageLayouts, now);
 
-  if (hasActiveParticipantMotion(now) || hasActiveMessageMotion(now)) {
+  const horizontalActive = hasActiveParticipantMotion(now);
+
+  const verticalActive = hasActiveMessageMotion(now);
+
+  const arrowActive = hasActiveArrowMotion(now);
+
+  if (horizontalActive || verticalActive || arrowActive) {
     sequenceAnimationFrame = requestAnimationFrame(animateSequenceFrame);
   }
 }
@@ -1434,8 +1482,8 @@ function renderSequenceDiagram(sequence) {
   const immediate = switchingSequence || renderImmediately;
 
   reconcileParticipantMotion(sequence, targetLayouts, now, immediate);
-
   reconcileMessageMotion(targetMessageLayouts, now, immediate);
+  reconcileArrowMotion(sequence, targetMessageLayouts, now, immediate);
 
   renderImmediately = false;
 
@@ -1541,6 +1589,88 @@ function reconcileMessageMotion(targetLayouts, now, immediate = false) {
     motion.exiting = true;
   }
 }
+
+function reconcileArrowMotion(
+  sequence,
+  targetMessageLayouts,
+  now,
+  immediate = false,
+) {
+  const visibleIds = new Set(
+    targetMessageLayouts.map((layout) => layout.message.id),
+  );
+
+  if (immediate || prefersReducedMotion()) {
+    arrowMotion.clear();
+    knownMessageIds.clear();
+
+    for (const message of sequence.messages) {
+      knownMessageIds.add(message.id);
+    }
+
+    return;
+  }
+
+  for (const message of sequence.messages) {
+    const id = message.id;
+
+    if (knownMessageIds.has(id)) continue;
+
+    knownMessageIds.add(id);
+
+    if (!visibleIds.has(id)) continue;
+
+    arrowMotion.set(id, {
+      startedAt: now,
+    });
+  }
+
+  // Stop entrance animations for messages
+  // that are being hidden.
+  for (const id of arrowMotion.keys()) {
+    if (!visibleIds.has(id)) {
+      arrowMotion.delete(id);
+    }
+  }
+}
+
+function getArrowProgress(messageId, now) {
+  const motion = arrowMotion.get(messageId);
+
+  if (!motion) return 1;
+
+  return Math.max(
+    0,
+    Math.min(1, (now - motion.startedAt) / SEQUENCE_ANIMATION.arrowDuration),
+  );
+}
+
+function getLabelProgress(messageId, now) {
+  const motion = arrowMotion.get(messageId);
+
+  if (!motion) return 1;
+
+  return Math.max(
+    0,
+    Math.min(1, (now - motion.startedAt) / SEQUENCE_ANIMATION.labelDuration),
+  );
+}
+
+function hasActiveArrowMotion(now) {
+  const duration = Math.max(
+    SEQUENCE_ANIMATION.arrowDuration,
+    SEQUENCE_ANIMATION.labelDuration,
+  );
+
+  for (const [id, motion] of arrowMotion) {
+    if (now - motion.startedAt >= duration) {
+      arrowMotion.delete(id);
+    }
+  }
+
+  return arrowMotion.size > 0;
+}
+
 function getAnimatedMessageLayouts(sequence, participantLayouts, now) {
   const visibleIds = new Set(
     participantLayouts.map((layout) => layout.participant.id),
