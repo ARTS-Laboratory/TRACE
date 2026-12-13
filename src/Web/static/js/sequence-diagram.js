@@ -473,7 +473,38 @@ function isParticipantIncluded(participantId) {
   );
 }
 
-function getVisibleParticipants(sequence) {
+function getIncludedSpanIds(sequence) {
+  const includedSpanIds = new Set();
+
+  const spansById = new Map(sequence.spans.map((span) => [span.spanId, span]));
+
+  for (const participant of sequence.participants) {
+    // Always preserve top-level execution context.
+    for (const spanId of participant.spanIds ?? []) {
+      includedSpanIds.add(spanId);
+    }
+
+    for (const child of participant.children ?? []) {
+      if (!isParticipantIncluded(child.id)) {
+        continue;
+      }
+
+      for (const spanId of child.spanIds ?? []) {
+        const span = spansById.get(spanId);
+
+        if (!span) continue;
+
+        if (!excludedStatuses.has(span.status)) {
+          includedSpanIds.add(spanId);
+        }
+      }
+    }
+  }
+
+  return includedSpanIds;
+}
+
+function getVisibleParticipants(sequence, includedSpanIds) {
   const visible = [];
 
   for (const participant of sequence.participants) {
@@ -481,7 +512,7 @@ function getVisibleParticipants(sequence) {
 
     if (participant.type === "agent" && expandedAgents.has(participant.id)) {
       const children = (participant.children ?? []).filter((child) =>
-        isParticipantIncluded(child.id),
+        (child.spanIds ?? []).some((spanId) => includedSpanIds.has(spanId)),
       );
 
       visible.push(...children);
@@ -579,7 +610,7 @@ function getParticipantOpacity(participantId, now) {
   return getExitOpacity(participantMotion.get(participantId), now);
 }
 
-function calculateMessageLayout(sequence, layouts) {
+function calculateMessageLayout(sequence, layouts, includedSpanIds) {
   const visibleIds = new Set(layouts.map((layout) => layout.participant.id));
 
   const { paddingY, participantHeight, messageStartGap, messageGap } =
@@ -589,7 +620,10 @@ function calculateMessageLayout(sequence, layouts) {
 
   return sequence.messages
     .filter(
-      (message) => visibleIds.has(message.from) && visibleIds.has(message.to),
+      (message) =>
+        visibleIds.has(message.from) &&
+        visibleIds.has(message.to) &&
+        includedSpanIds.has(message.spanId),
     )
     .map((message, index) => ({
       message,
@@ -896,13 +930,22 @@ function updateContractionOpacity(layouts, messageLayouts, activations, now) {
 
   // Internal activation rectangles.
   for (const activation of activations) {
-    const id = activation.participantLayout.participant.id;
+    const participantId = activation.participantLayout.participant.id;
 
-    const element = sequenceElements.activations.get(activation.span.spanId);
+    const spanId = activation.span.spanId;
+
+    const element = sequenceElements.activations.get(spanId);
 
     if (!element) continue;
 
-    element.setAttribute("opacity", getParticipantOpacity(id, now));
+    const participantOpacity = getParticipantOpacity(participantId, now);
+
+    const executionOpacity = getMessageOpacity(`${spanId}:start`, now);
+
+    element.setAttribute(
+      "opacity",
+      Math.min(participantOpacity, executionOpacity),
+    );
   }
 
   // Internal arrows and their labels.
@@ -1530,7 +1573,12 @@ function reconcileParticipantMotion(
   for (const [id, motion] of participantMotion) {
     if (targetById.has(id)) continue;
 
-    if (!isParticipantIncluded(id)) {
+    const parentAgentId = getParentAgentId(sequence, id);
+
+    const removedByFilter =
+      parentAgentId !== null && expandedAgents.has(parentAgentId);
+
+    if (removedByFilter) {
       if (motion.exiting && motion.filteredExit) {
         continue;
       }
@@ -1541,7 +1589,7 @@ function reconcileParticipantMotion(
       motion.targetX = currentX;
       motion.startedAt = now;
       motion.exiting = true;
-      motion.filteredExit = true;
+      motion.filteredExit = false;
 
       continue;
     }
@@ -1653,11 +1701,17 @@ function renderSequenceDiagram(sequence) {
 
   animationSequence = sequence;
 
+  const includedSpanIds = getIncludedSpanIds(sequence);
+
   const targetLayouts = calculateParticipantLayout(
-    getVisibleParticipants(sequence),
+    getVisibleParticipants(sequence, includedSpanIds),
   );
 
-  const targetMessageLayouts = calculateMessageLayout(sequence, targetLayouts);
+  const targetMessageLayouts = calculateMessageLayout(
+    sequence,
+    targetLayouts,
+    includedSpanIds,
+  );
 
   const now = performance.now();
 
@@ -2284,6 +2338,7 @@ function createStatusFilterOption(status) {
     }
 
     updateFilterControls();
+    refreshFilteredSequence();
   });
 
   return {
