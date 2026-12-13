@@ -21,6 +21,8 @@ import {
   initializeChat,
   addUserMessage,
   addStoredAssistantMessage,
+  restoreChatScrollPosition,
+  enableChatScrollPersistence,
 } from "./chat.js";
 
 import { state } from "./state.js";
@@ -100,6 +102,20 @@ async function initializeApp() {
   }
 
   initializeSidebarPersistence();
+  if (
+    savedState.activeSection === "chat" ||
+    savedState.activeSection === undefined
+  ) {
+    await new Promise((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(resolve);
+      });
+    });
+
+    restoreChatScrollPosition(savedState);
+  }
+
+  enableChatScrollPersistence();
 }
 
 function showRagSection() {
