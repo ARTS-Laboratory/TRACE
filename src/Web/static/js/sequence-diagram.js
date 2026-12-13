@@ -88,6 +88,7 @@ let animationSequence = null;
 let renderImmediately = true;
 
 const participantMotion = new Map();
+const messageMotion = new Map();
 
 function saveSequenceSelection() {
   if (currentConversationId === null) return;
@@ -326,6 +327,7 @@ function resetSequenceRenderer() {
   stopSequenceAnimation();
 
   participantMotion.clear();
+  messageMotion.clear();
 
   animationSequence = null;
 
@@ -458,6 +460,23 @@ function getMotionX(motion, now) {
   return interpolate(
     motion.fromX,
     motion.targetX,
+    easeSequenceMotion(progress),
+  );
+}
+
+function getVerticalMotionProgress(motion, now) {
+  return Math.max(
+    0,
+    Math.min(1, (now - motion.startedAt) / SEQUENCE_ANIMATION.verticalDuration),
+  );
+}
+
+function getMotionY(motion, now) {
+  const progress = getVerticalMotionProgress(motion, now);
+
+  return interpolate(
+    motion.fromY,
+    motion.targetY,
     easeSequenceMotion(progress),
   );
 }
@@ -606,12 +625,10 @@ function renderParticipantLifeline(svg, layout, diagramHeight) {
   return line;
 }
 
-function drawSequenceDiagram(sequence, layouts) {
+function drawSequenceDiagram(sequence, layouts, messageLayouts) {
   const layoutById = new Map(
     layouts.map((layout) => [layout.participant.id, layout]),
   );
-
-  const messageLayouts = calculateMessageLayout(sequence, layouts);
 
   const activations = calculateActivationLayout(
     sequence,
@@ -632,9 +649,11 @@ function drawSequenceDiagram(sequence, layouts) {
     paddingX * 2,
   );
 
-  const lastMessageY =
-    messageLayouts[messageLayouts.length - 1]?.y ??
-    paddingY + participantHeight;
+  const lastMessageY = messageLayouts.reduce(
+    (maximum, layout) => Math.max(maximum, layout.y),
+
+    paddingY + participantHeight,
+  );
 
   const lastActivationY = activations.reduce(
     (maximum, activation) => Math.max(maximum, activation.endY),
@@ -747,7 +766,10 @@ function calculateActivationLayout(sequence, layouts, messageLayouts) {
     messageById.set(layout.message.id, layout);
   }
 
-  const lastMessage = messageLayouts[messageLayouts.length - 1];
+  const lastMessageY = messageLayouts.reduce(
+    (maximum, layout) => Math.max(maximum, layout.y),
+    0,
+  );
 
   const activations = [];
 
@@ -765,10 +787,10 @@ function calculateActivationLayout(sequence, layouts, messageLayouts) {
     const startY = start.y;
 
     const endY = end
-      ? end.y
+      ? Math.max(startY, end.y)
       : Math.max(
           startY + SEQUENCE_LAYOUT.messageGap,
-          (lastMessage?.y ?? startY) + SEQUENCE_LAYOUT.messageGap,
+          lastMessageY + SEQUENCE_LAYOUT.messageGap,
         );
 
     activations.push({
@@ -1316,9 +1338,15 @@ function animateSequenceFrame(now) {
 
   const layouts = getAnimatedParticipantLayouts(now);
 
-  drawSequenceDiagram(animationSequence, layouts);
+  const messageLayouts = getAnimatedMessageLayouts(
+    animationSequence,
+    layouts,
+    now,
+  );
 
-  if (hasActiveParticipantMotion(now)) {
+  drawSequenceDiagram(animationSequence, layouts, messageLayouts);
+
+  if (hasActiveParticipantMotion(now) || hasActiveMessageMotion(now)) {
     sequenceAnimationFrame = requestAnimationFrame(animateSequenceFrame);
   }
 }
@@ -1339,18 +1367,158 @@ function renderSequenceDiagram(sequence) {
     getVisibleParticipants(sequence),
   );
 
+  const targetMessageLayouts = calculateMessageLayout(sequence, targetLayouts);
+
   const now = performance.now();
 
-  reconcileParticipantMotion(
-    sequence,
-    targetLayouts,
-    now,
-    switchingSequence || renderImmediately,
-  );
+  const immediate = switchingSequence || renderImmediately;
+
+  reconcileParticipantMotion(sequence, targetLayouts, now, immediate);
+
+  reconcileMessageMotion(targetMessageLayouts, now, immediate);
 
   renderImmediately = false;
 
   stopSequenceAnimation();
 
   animateSequenceFrame(now);
+}
+
+function getMessageOrigin(targetLayouts, index, now) {
+  if (index === 0) {
+    return targetLayouts[index].y;
+  }
+
+  const previous = targetLayouts[index - 1];
+
+  const previousMotion = messageMotion.get(previous.message.id);
+
+  if (previousMotion && !previousMotion.exiting) {
+    return getMotionY(previousMotion, now);
+  }
+
+  return previous.y;
+}
+function reconcileMessageMotion(targetLayouts, now, immediate = false) {
+  const targetById = new Map(
+    targetLayouts.map((layout) => [layout.message.id, layout]),
+  );
+
+  if (immediate || prefersReducedMotion()) {
+    messageMotion.clear();
+
+    for (const layout of targetLayouts) {
+      messageMotion.set(layout.message.id, {
+        layout,
+
+        fromY: layout.y,
+        targetY: layout.y,
+
+        startedAt: now - SEQUENCE_ANIMATION.verticalDuration,
+
+        exiting: false,
+      });
+    }
+
+    return;
+  }
+
+  // Create or update visible messages.
+  for (const [index, layout] of targetLayouts.entries()) {
+    const id = layout.message.id;
+
+    const existing = messageMotion.get(id);
+
+    if (!existing) {
+      const origin = getMessageOrigin(targetLayouts, index, now);
+
+      messageMotion.set(id, {
+        layout,
+
+        fromY: origin,
+        targetY: layout.y,
+
+        startedAt: now,
+
+        exiting: false,
+      });
+
+      continue;
+    }
+
+    existing.layout = layout;
+
+    // Preserve animations with unchanged targets.
+    if (existing.targetY === layout.y && !existing.exiting) {
+      continue;
+    }
+
+    existing.fromY = getMotionY(existing, now);
+
+    existing.targetY = layout.y;
+    existing.startedAt = now;
+    existing.exiting = false;
+  }
+
+  // Retract messages hidden by agent contraction.
+  for (const [id, motion] of messageMotion) {
+    if (targetById.has(id)) continue;
+
+    if (motion.exiting) continue;
+
+    const currentY = getMotionY(motion, now);
+
+    const previous = targetLayouts
+      .filter((layout) => layout.y <= currentY)
+      .at(-1);
+
+    const targetY = previous?.y ?? targetLayouts[0]?.y ?? currentY;
+
+    motion.fromY = currentY;
+    motion.targetY = targetY;
+
+    motion.startedAt = now;
+    motion.exiting = true;
+  }
+}
+function getAnimatedMessageLayouts(sequence, participantLayouts, now) {
+  const visibleIds = new Set(
+    participantLayouts.map((layout) => layout.participant.id),
+  );
+
+  const layouts = [];
+
+  for (const message of sequence.messages) {
+    const motion = messageMotion.get(message.id);
+
+    if (!motion) continue;
+
+    const progress = getVerticalMotionProgress(motion, now);
+
+    if (motion.exiting && progress >= 1) {
+      messageMotion.delete(message.id);
+      continue;
+    }
+
+    if (!visibleIds.has(message.from) || !visibleIds.has(message.to)) {
+      continue;
+    }
+
+    layouts.push({
+      message,
+      y: getMotionY(motion, now),
+    });
+  }
+
+  return layouts;
+}
+
+function hasActiveMessageMotion(now) {
+  for (const motion of messageMotion.values()) {
+    if (getVerticalMotionProgress(motion, now) < 1) {
+      return true;
+    }
+  }
+
+  return false;
 }
