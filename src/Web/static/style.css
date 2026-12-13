@@ -3087,7 +3087,7 @@ body.trace-open #trace-panel.trace-resizing {
 
 :root {
   --trace-highlight-duration: 100ms;
-  --trace-dim-brightness: 0.25;
+  --trace-dim-opacity: 0.25;
 }
 
 /* Keep highlighting independent of animation opacity. */
@@ -3101,11 +3101,11 @@ body.trace-open #trace-panel.trace-resizing {
 
 .trace-sequence-svg [data-highlight="normal"],
 .trace-sequence-svg [data-highlight="active"] {
-  filter: brightness(1);
+  filter: opacity(1);
 }
 
 .trace-sequence-svg [data-highlight="dimmed"] {
-  filter: brightness(var(--trace-dim-brightness));
+  filter: opacity(var(--trace-dim-opacity));
 }
 
 /* Highlighted participant headers. */
