@@ -248,6 +248,55 @@
 
               <select id="trace-sequence-select"></select>
             </div>
+            <div id="trace-filter-controls">
+              <div id="trace-filter-container">
+                <button
+                  id="trace-filter-toggle"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="trace-filter-menu"
+                  disabled
+                >
+                  <i data-lucide="list-filter"></i>
+
+                  <span id="trace-filter-label"> All executions </span>
+
+                  <i
+                    data-lucide="chevron-down"
+                    class="trace-filter-chevron"
+                  ></i>
+                </button>
+
+                <div
+                  id="trace-filter-menu"
+                  role="group"
+                  aria-label="Execution filters"
+                  inert
+                >
+                  <label class="trace-filter-option">
+                    <input
+                      id="trace-filter-select-all"
+                      type="checkbox"
+                      checked
+                    />
+
+                    <span>Select all</span>
+                  </label>
+
+                  <div id="trace-filter-participants"></div>
+                </div>
+              </div>
+
+              <button
+                id="trace-filter-reset"
+                type="button"
+                title="Reset execution filters"
+                disabled
+              >
+                <i data-lucide="rotate-ccw"></i>
+                <span>Reset</span>
+              </button>
+            </div>
 
             <div
               id="trace-sequence-status"

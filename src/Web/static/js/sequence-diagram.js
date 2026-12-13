@@ -5,6 +5,13 @@ const workspace = document.getElementById("trace-workspace");
 const sequenceSelect = document.getElementById("trace-sequence-select");
 const sequenceStatus = document.getElementById("trace-sequence-status");
 const canvas = document.getElementById("trace-sequence-canvas");
+const filterContainer = document.getElementById("trace-filter-container");
+const filterToggle = document.getElementById("trace-filter-toggle");
+const filterMenu = document.getElementById("trace-filter-menu");
+const filterLabel = document.getElementById("trace-filter-label");
+const filterReset = document.getElementById("trace-filter-reset");
+const filterSelectAll = document.getElementById("trace-filter-select-all");
+const filterParticipants = document.getElementById("trace-filter-participants");
 
 let currentSequenceData = null;
 let selectedJobId = null;
@@ -93,6 +100,14 @@ const messageMotion = new Map();
 const arrowMotion = new Map();
 const knownMessageIds = new Set();
 let activeHighlight = null;
+let filterDropdownOpen = false;
+
+let filterSequenceKey = null;
+
+const filterOptions = new Map();
+const excludedParticipants = new Set();
+
+let filterPreviewId = null;
 
 const highlightListeners = new WeakSet();
 
@@ -132,6 +147,7 @@ export function restoreSequenceSelection(savedState) {
 }
 
 export function initializeSequenceWorkspace() {
+  initializeSequenceFilters();
   sequenceSelect.addEventListener("change", () => {
     expandedAgents.clear();
 
@@ -221,7 +237,11 @@ export function showSequenceWorkspace() {
 
 export function hideSequenceWorkspace() {
   stopSequenceAnimation();
+
+  setFilterDropdownOpen(false);
+
   clearSequenceHighlight();
+
   workspace.hidden = true;
 }
 
@@ -281,6 +301,7 @@ function renderSequenceWorkspace() {
 
 function renderSelectedSequence() {
   const sequence = getSelectedSequence();
+  reconcileFilterOptions(sequence);
 
   const previousScrollTop = canvas.scrollTop;
   const previousScrollLeft = canvas.scrollLeft;
@@ -1886,7 +1907,13 @@ function bindHighlightEvents(element, type, id) {
 
 function bindSequenceHighlighting() {
   if (activeHighlight?.type === "participant") {
-    if (!sequenceElements.participants.has(activeHighlight.id)) {
+    const visible = sequenceElements.participants.has(activeHighlight.id);
+
+    const previewed =
+      filterPreviewId === activeHighlight.id &&
+      filterOptions.has(activeHighlight.id);
+
+    if (!visible && !previewed) {
       activeHighlight = null;
     }
   }
@@ -1914,4 +1941,352 @@ function bindSequenceHighlighting() {
 
     bindHighlightEvents(element, "span", spanId);
   }
+}
+
+function setFilterDropdownOpen(open) {
+  if (!filterContainer || !filterMenu || !filterToggle) {
+    return;
+  }
+
+  if (open && filterToggle.disabled) {
+    return;
+  }
+
+  filterDropdownOpen = open;
+
+  if (!open && filterMenu.contains(document.activeElement)) {
+    filterToggle.focus({ preventScroll: true });
+  }
+
+  filterContainer.classList.toggle("is-open", open);
+
+  filterToggle.setAttribute("aria-expanded", String(open));
+
+  filterMenu.inert = !open;
+
+  if (!open) {
+    clearFilterPreview();
+  }
+}
+
+function toggleFilterDropdown() {
+  setFilterDropdownOpen(!filterDropdownOpen);
+}
+
+function previewFilterParticipant(participantId) {
+  if (!filterDropdownOpen) return;
+
+  filterPreviewId = participantId;
+
+  setSequenceHighlight("participant", participantId);
+}
+
+function clearFilterPreview(participantId = null) {
+  if (filterPreviewId === null) return;
+
+  if (participantId !== null && participantId !== filterPreviewId) {
+    return;
+  }
+
+  const previousId = filterPreviewId;
+
+  filterPreviewId = null;
+
+  if (
+    activeHighlight?.type === "participant" &&
+    activeHighlight?.id === previousId
+  ) {
+    clearSequenceHighlight();
+  }
+}
+
+function getFilterableParticipants(sequence) {
+  if (!sequence) return [];
+
+  const participants = [];
+
+  for (const agent of sequence.participants) {
+    if (agent.type !== "agent") continue;
+
+    for (const child of agent.children ?? []) {
+      if (child.type === "model" || child.type === "tool") {
+        participants.push(child);
+      }
+    }
+  }
+
+  return participants;
+}
+
+function createFilterOption(participant) {
+  const row = document.createElement("label");
+
+  row.className = "trace-filter-option";
+
+  row.dataset.participantId = participant.id;
+
+  const checkbox = document.createElement("input");
+
+  checkbox.type = "checkbox";
+
+  checkbox.checked = !excludedParticipants.has(participant.id);
+
+  const name = document.createElement("span");
+
+  name.className = "trace-filter-option-name";
+  name.textContent = participant.name;
+
+  const color = document.createElement("span");
+
+  color.className = "trace-filter-color";
+
+  color.style.background = getParticipantColor(participant).stroke;
+
+  color.setAttribute("aria-hidden", "true");
+
+  row.append(checkbox, name, color);
+
+  checkbox.addEventListener("change", () => {
+    if (checkbox.checked) {
+      excludedParticipants.delete(participant.id);
+    } else {
+      excludedParticipants.add(participant.id);
+    }
+
+    updateFilterControls();
+  });
+
+  row.addEventListener("pointerenter", () => {
+    previewFilterParticipant(participant.id);
+  });
+
+  row.addEventListener("pointerleave", () => {
+    if (document.activeElement !== checkbox) {
+      clearFilterPreview(participant.id);
+    }
+  });
+
+  checkbox.addEventListener("focus", () => {
+    previewFilterParticipant(participant.id);
+  });
+
+  checkbox.addEventListener("blur", () => {
+    if (!row.matches(":hover")) {
+      clearFilterPreview(participant.id);
+    }
+  });
+
+  return {
+    row,
+    checkbox,
+    name,
+    color,
+  };
+}
+
+function reconcileFilterOptions(sequence) {
+  if (!filterParticipants) return;
+
+  const sequenceKey = sequence
+    ? `${sequence.conversationId}:${sequence.jobId}`
+    : null;
+
+  if (sequenceKey !== filterSequenceKey) {
+    setFilterDropdownOpen(false);
+
+    filterSequenceKey = sequenceKey;
+
+    excludedParticipants.clear();
+    filterOptions.clear();
+
+    filterParticipants.replaceChildren();
+  }
+
+  const participants = getFilterableParticipants(sequence);
+
+  const activeIds = new Set(participants.map((participant) => participant.id));
+
+  // Remove options that no longer exist.
+  for (const [id, option] of filterOptions) {
+    if (activeIds.has(id)) continue;
+
+    clearFilterPreview(id);
+
+    option.row.remove();
+
+    filterOptions.delete(id);
+    excludedParticipants.delete(id);
+  }
+
+  // Add newly discovered participants.
+  for (const participant of participants) {
+    if (filterOptions.has(participant.id)) {
+      const option = filterOptions.get(participant.id);
+
+      option.name.textContent = participant.name;
+
+      continue;
+    }
+
+    filterOptions.set(participant.id, createFilterOption(participant));
+  }
+
+  // Keep the options grouped by participant type.
+  const groups = [
+    {
+      name: "Model",
+      type: "model",
+    },
+    {
+      name: "Tools",
+      type: "tool",
+    },
+  ];
+
+  let previousElement = null;
+
+  for (const group of groups) {
+    const members = participants.filter(
+      (participant) => participant.type === group.type,
+    );
+
+    let heading = filterParticipants.querySelector(
+      `[data-filter-group="${group.type}"]`,
+    );
+
+    if (members.length === 0) {
+      heading?.remove();
+      continue;
+    }
+
+    if (!heading) {
+      heading = document.createElement("div");
+
+      heading.className = "trace-filter-heading";
+
+      heading.dataset.filterGroup = group.type;
+
+      heading.textContent = group.name;
+    }
+
+    const elements = [
+      heading,
+      ...members.map((participant) => filterOptions.get(participant.id).row),
+    ];
+
+    for (const element of elements) {
+      const expectedPosition = previousElement
+        ? previousElement.nextElementSibling
+        : filterParticipants.firstElementChild;
+
+      if (element !== expectedPosition) {
+        filterParticipants.insertBefore(element, expectedPosition);
+      }
+
+      previousElement = element;
+    }
+  }
+
+  updateFilterControls();
+}
+
+function updateFilterControls() {
+  if (!filterToggle || !filterReset || !filterSelectAll || !filterLabel) {
+    return;
+  }
+
+  const total = filterOptions.size;
+
+  let selected = 0;
+
+  for (const [id, option] of filterOptions) {
+    const checked = !excludedParticipants.has(id);
+
+    option.checkbox.checked = checked;
+
+    if (checked) {
+      selected++;
+    }
+  }
+
+  filterSelectAll.checked = total > 0 && selected === total;
+
+  filterSelectAll.indeterminate = selected > 0 && selected < total;
+
+  filterSelectAll.disabled = total === 0;
+
+  filterToggle.disabled = total === 0;
+  filterReset.disabled = total === 0;
+
+  filterLabel.textContent =
+    selected === total ? "All executions" : `${selected} selected`;
+
+  if (total === 0) {
+    setFilterDropdownOpen(false);
+  }
+}
+
+function selectAllFilterParticipants(checked) {
+  excludedParticipants.clear();
+
+  if (!checked) {
+    for (const id of filterOptions.keys()) {
+      excludedParticipants.add(id);
+    }
+  }
+
+  updateFilterControls();
+}
+
+function resetSequenceFilters() {
+  excludedParticipants.clear();
+
+  clearFilterPreview();
+  clearSequenceHighlight();
+
+  updateFilterControls();
+}
+
+function initializeSequenceFilters() {
+  if (
+    !filterContainer ||
+    !filterToggle ||
+    !filterMenu ||
+    !filterSelectAll ||
+    !filterReset
+  ) {
+    return;
+  }
+
+  filterToggle.addEventListener("click", toggleFilterDropdown);
+
+  filterReset.addEventListener("click", resetSequenceFilters);
+
+  filterSelectAll.addEventListener("change", () => {
+    selectAllFilterParticipants(filterSelectAll.checked);
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    if (!filterDropdownOpen) return;
+
+    if (!filterContainer.contains(event.target)) {
+      setFilterDropdownOpen(false);
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !filterDropdownOpen) {
+      return;
+    }
+
+    event.preventDefault();
+
+    setFilterDropdownOpen(false);
+
+    filterToggle.focus({
+      preventScroll: true,
+    });
+  });
+
+  updateFilterControls();
 }
