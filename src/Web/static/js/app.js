@@ -1,5 +1,9 @@
 import { showLogsView, hideLogsView } from "./logs.js";
-import { initializeTimeline, updateTimelineVisibility } from "./timeline.js";
+import {
+  initializeTimeline,
+  updateTimelineVisibility,
+  restoreTraceState,
+} from "./timeline.js";
 import { readUIState, saveUIState } from "./ui-state.js";
 import { showRagView, hideRagView } from "./rag.js";
 
@@ -102,6 +106,8 @@ async function initializeApp() {
   }
 
   initializeSidebarPersistence();
+  await restoreTraceState(savedState);
+
   if (
     savedState.activeSection === "chat" ||
     savedState.activeSection === undefined

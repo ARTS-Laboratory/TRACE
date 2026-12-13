@@ -1,4 +1,5 @@
 import { formatDuration } from "./sequence-data.js";
+import { saveUIState } from "./ui-state.js";
 
 const workspace = document.getElementById("trace-workspace");
 
@@ -16,14 +17,53 @@ let responseNumbers = new Map();
 
 let followLatest = true;
 
+function saveSequenceSelection() {
+  if (currentConversationId === null) return;
+
+  saveUIState({
+    traceSelectionConversationId: currentConversationId,
+    traceSelectedJobId: selectedJobId,
+    traceFollowLatest: followLatest,
+  });
+}
+
+export function restoreSequenceSelection(savedState) {
+  if (
+    currentConversationId === null ||
+    savedState.traceSelectionConversationId !== currentConversationId
+  ) {
+    return;
+  }
+
+  const sequences = currentSequenceData?.sequences ?? [];
+
+  const savedSequence = sequences.find(
+    (sequence) => sequence.jobId === savedState.traceSelectedJobId,
+  );
+
+  followLatest = savedState.traceFollowLatest !== false || !savedSequence;
+
+  selectedJobId = followLatest
+    ? (selectLatestSequence(sequences)?.jobId ?? null)
+    : savedSequence.jobId;
+
+  if (!workspace.hidden) {
+    renderSequenceWorkspace();
+  }
+}
+
 export function initializeSequenceWorkspace() {
   sequenceSelect.addEventListener("change", () => {
     selectedJobId = sequenceSelect.value || null;
 
     followLatest = false;
 
+    saveSequenceSelection();
+
     renderSelectedSequence();
   });
+
+  window.addEventListener("pagehide", saveSequenceSelection);
 }
 
 export function getSelectedSequence() {

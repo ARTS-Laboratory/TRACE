@@ -1,13 +1,14 @@
 import { state } from "./state.js";
 import { renderToolMetadata } from "./tool-details.js";
 import { reconstructSequences } from "./sequence-data.js";
-
+import { saveUIState } from "./ui-state.js";
 import {
   initializeSequenceWorkspace,
   updateSequenceWorkspace,
   showSequenceWorkspace,
   hideSequenceWorkspace,
   clearSequenceWorkspace,
+  restoreSequenceSelection,
 } from "./sequence-diagram.js";
 
 const panel = document.getElementById("trace-panel");
@@ -37,8 +38,28 @@ const expandedTools = new Map();
 const toolPayloadStates = new Map();
 
 let timelineFollowLatest = true;
-
 const TRACE_SCROLL_THRESHOLD = 40;
+let tracePersistenceEnabled = false;
+let lastTimelineScrollTop = 0;
+
+function saveTraceState() {
+  if (!tracePersistenceEnabled) return;
+
+  const isOpen = document.body.classList.contains("trace-open");
+  const isMaximized = document.body.classList.contains("trace-maximized");
+
+  if (isOpen && !isMaximized) {
+    lastTimelineScrollTop = timelineContainer.scrollTop;
+  }
+
+  saveUIState({
+    traceConversationId: state.currentConversationId,
+    traceOpen: isOpen,
+    traceMaximized: isMaximized,
+    traceScrollTop: lastTimelineScrollTop,
+    traceTimelineFollowLatest: timelineFollowLatest,
+  });
+}
 
 function isTimelineNearBottom() {
   if (!timelineContainer) return true;
@@ -57,10 +78,23 @@ function initializeTimelineScrolling() {
   timelineContainer.addEventListener(
     "scroll",
     () => {
+      if (
+        !document.body.classList.contains("trace-open") ||
+        document.body.classList.contains("trace-maximized")
+      ) {
+        return;
+      }
+
       timelineFollowLatest = isTimelineNearBottom();
+
+      lastTimelineScrollTop = timelineContainer.scrollTop;
+
+      saveTraceState();
     },
     { passive: true },
   );
+
+  window.addEventListener("pagehide", saveTraceState);
 }
 
 export function initializeTimeline() {
@@ -105,6 +139,7 @@ function maximizeTimeline() {
     return;
   }
 
+  lastTimelineScrollTop = timelineContainer.scrollTop;
   document.body.classList.add("trace-maximized");
 
   maximizeButton.hidden = true;
@@ -115,6 +150,7 @@ function maximizeTimeline() {
   showSequenceWorkspace();
 
   minimizeButton.focus();
+  saveTraceState();
 }
 
 function minimizeTimeline(restoreFocus = true) {
@@ -128,6 +164,14 @@ function minimizeTimeline(restoreFocus = true) {
   maximizeButton.setAttribute("aria-expanded", "false");
 
   hideSequenceWorkspace();
+
+  if (wasMaximized) {
+    timelineContainer.scrollTop = timelineFollowLatest
+      ? timelineContainer.scrollHeight
+      : lastTimelineScrollTop;
+
+    saveTraceState();
+  }
 
   if (wasMaximized && restoreFocus) {
     maximizeButton.focus();
@@ -152,28 +196,52 @@ export function openTimeline() {
       toggle.setAttribute("aria-expanded", "true");
       toggle.setAttribute("aria-label", "Close TRACE timeline");
       openFrame = null;
+
+      timelineContainer.scrollTop = timelineFollowLatest
+        ? timelineContainer.scrollHeight
+        : lastTimelineScrollTop;
+
+      saveTraceState();
     });
   });
 }
 
 function closeTimeline() {
-  minimizeTimeline(false);
-  if (!document.body.classList.contains("trace-open")) {
-    return;
+  const wasOpen = document.body.classList.contains("trace-open");
+
+  const wasMaximized = document.body.classList.contains("trace-maximized");
+
+  if (wasOpen && !wasMaximized) {
+    lastTimelineScrollTop = timelineContainer.scrollTop;
   }
+
   if (openFrame !== null) {
     cancelAnimationFrame(openFrame);
     openFrame = null;
   }
 
+  minimizeTimeline(false);
+
   document.body.classList.remove("trace-open");
+
   toggle.setAttribute("aria-expanded", "false");
   toggle.setAttribute("aria-label", "Open TRACE timeline");
 
-  closeAnimation = setTimeout(() => {
-    panel.hidden = true;
+  if (closeAnimation !== null) {
+    clearTimeout(closeAnimation);
     closeAnimation = null;
-  }, 280);
+  }
+
+  if (wasOpen) {
+    closeAnimation = setTimeout(() => {
+      panel.hidden = true;
+      closeAnimation = null;
+    }, 280);
+  } else {
+    panel.hidden = true;
+  }
+
+  saveTraceState();
 }
 
 export function updateTimelineVisibility(view) {
@@ -186,6 +254,53 @@ export function updateTimelineVisibility(view) {
   }
 
   toggle.hidden = !shouldShow;
+}
+
+export async function restoreTraceState(savedState) {
+  tracePersistenceEnabled = false;
+
+  try {
+    if (state.currentConversationId === null || toggle.hidden) {
+      return;
+    }
+
+    restoreSequenceSelection(savedState);
+
+    if (savedState.traceConversationId !== state.currentConversationId) {
+      return;
+    }
+
+    timelineFollowLatest = savedState.traceTimelineFollowLatest !== false;
+
+    lastTimelineScrollTop = Number.isFinite(savedState.traceScrollTop)
+      ? Math.max(0, savedState.traceScrollTop)
+      : 0;
+
+    if (savedState.traceOpen !== true) {
+      return;
+    }
+
+    openTimeline();
+
+    // Wait for the existing panel-opening frames.
+    await new Promise((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(resolve);
+      });
+    });
+
+    timelineContainer.scrollTop = timelineFollowLatest
+      ? timelineContainer.scrollHeight
+      : lastTimelineScrollTop;
+
+    if (savedState.traceMaximized === true) {
+      maximizeTimeline();
+    }
+  } finally {
+    tracePersistenceEnabled = true;
+
+    saveTraceState();
+  }
 }
 
 /* =========================================
@@ -360,11 +475,18 @@ export function renderTimelineHistory(conversation) {
   const switchingConversation = timelineConversationId !== conversation.id;
 
   // Preserve viewing position before rebuilding.
-  const previousScrollTop = timelineContainer.scrollTop;
+  const timelineVisible =
+    document.body.classList.contains("trace-open") &&
+    !document.body.classList.contains("trace-maximized");
+
+  const previousScrollTop = timelineVisible
+    ? timelineContainer.scrollTop
+    : lastTimelineScrollTop;
 
   const shouldFollow = switchingConversation ? true : timelineFollowLatest;
 
   if (switchingConversation) {
+    lastTimelineScrollTop = 0;
     expandedResponses.clear();
     expandedTools.clear();
     timelineFollowLatest = true;
@@ -414,14 +536,15 @@ export function renderTimelineHistory(conversation) {
     timelineContainer.appendChild(empty);
   }
 
-  // Restore the appropriate viewing position.
-  if (shouldFollow) {
-    timelineContainer.scrollTop = timelineContainer.scrollHeight;
-  } else {
-    timelineContainer.scrollTop = previousScrollTop;
-  }
-
   timelineFollowLatest = shouldFollow;
+
+  if (timelineVisible) {
+    timelineContainer.scrollTop = shouldFollow
+      ? timelineContainer.scrollHeight
+      : previousScrollTop;
+
+    lastTimelineScrollTop = timelineContainer.scrollTop;
+  }
 }
 
 function createResponseGroup(number, message, events) {
@@ -826,6 +949,7 @@ export function clearTimeline() {
   expandedResponses.clear();
   expandedTools.clear();
   timelineFollowLatest = true;
+  lastTimelineScrollTop = 0;
   sequenceData = null;
   clearSequenceWorkspace();
 
