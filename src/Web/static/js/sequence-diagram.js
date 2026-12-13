@@ -434,6 +434,13 @@ function getParticipantColor(participant) {
   return TOOL_COLORS[(hash >>> 0) % TOOL_COLORS.length];
 }
 
+function isParticipantIncluded(participantId) {
+  return (
+    !excludedParticipants.has(participantId) ||
+    filterPreviewId === participantId
+  );
+}
+
 function getVisibleParticipants(sequence) {
   const visible = [];
 
@@ -441,7 +448,11 @@ function getVisibleParticipants(sequence) {
     visible.push(participant);
 
     if (participant.type === "agent" && expandedAgents.has(participant.id)) {
-      visible.push(...(participant.children ?? []));
+      const children = (participant.children ?? []).filter((child) =>
+        isParticipantIncluded(child.id),
+      );
+
+      visible.push(...children);
     }
   }
 
@@ -824,6 +835,22 @@ function drawSequenceDiagram(sequence, layouts, messageLayouts, now) {
 }
 
 function updateContractionOpacity(layouts, messageLayouts, activations, now) {
+  // Fade headers removed by filtering.
+  for (const layout of layouts) {
+    const id = layout.participant.id;
+
+    const element = sequenceElements.participants.get(id);
+
+    if (!element) continue;
+
+    const motion = participantMotion.get(id);
+
+    element.setAttribute(
+      "opacity",
+      motion?.filteredExit ? getExitOpacity(motion, now) : 1,
+    );
+  }
+
   // Internal lifelines.
   for (const layout of layouts) {
     const id = layout.participant.id;
@@ -1500,11 +1527,28 @@ function reconcileParticipantMotion(
     existing.targetX = layout.x;
     existing.startedAt = now;
     existing.exiting = false;
+    existing.filteredExit = false;
   }
 
   // Animate participants that are being collapsed.
   for (const [id, motion] of participantMotion) {
     if (targetById.has(id)) continue;
+
+    if (!isParticipantIncluded(id)) {
+      if (motion.exiting && motion.filteredExit) {
+        continue;
+      }
+
+      const currentX = getMotionX(motion, now);
+
+      motion.fromX = currentX;
+      motion.targetX = currentX;
+      motion.startedAt = now;
+      motion.exiting = true;
+      motion.filteredExit = true;
+
+      continue;
+    }
 
     const parentId = getParentAgentId(sequence, id);
 
@@ -1533,7 +1577,11 @@ function getAnimatedParticipantLayouts(now) {
   for (const [id, motion] of participantMotion) {
     const progress = getMotionProgress(motion, now);
 
-    if (motion.exiting && progress >= 1) {
+    const exitFinished = motion.filteredExit
+      ? now - motion.startedAt >= SEQUENCE_ANIMATION.collapseFadeDuration
+      : progress >= 1;
+
+    if (motion.exiting && exitFinished) {
       participantMotion.delete(id);
       continue;
     }
@@ -1870,24 +1918,13 @@ function hasActiveMessageMotion(now) {
 function applyHighlighting() {
   const sequence = animationSequence;
 
-  const hoverMatches = getHighlightMatches(sequence);
-
-  const filterMatches = getFilterMatches(sequence);
-
-  const matches = hoverMatches ?? filterMatches;
+  const matches = getHighlightMatches(sequence);
 
   function apply(element, highlighted) {
-    let state = "normal";
-
-    if (matches) {
-      if (!highlighted) {
-        state = "dimmed";
-      } else if (hoverMatches) {
-        state = "active";
-      }
-    }
-
-    element.setAttribute("data-highlight", state);
+    element.setAttribute(
+      "data-highlight",
+      !matches ? "normal" : highlighted ? "active" : "dimmed",
+    );
   }
 
   // Participant headers.
@@ -2086,9 +2123,23 @@ function handleFilterKeyboard(event) {
 function previewFilterParticipant(participantId) {
   if (!filterDropdownOpen) return;
 
+  if (filterPreviewId === participantId) {
+    return;
+  }
+
+  const previousId = filterPreviewId;
+
+  const layoutChanged =
+    excludedParticipants.has(previousId) ||
+    excludedParticipants.has(participantId);
+
   filterPreviewId = participantId;
 
   setSequenceHighlight("participant", participantId);
+
+  if (layoutChanged) {
+    refreshFilteredSequence();
+  }
 }
 
 function clearFilterPreview(participantId = null) {
@@ -2100,6 +2151,8 @@ function clearFilterPreview(participantId = null) {
 
   const previousId = filterPreviewId;
 
+  const layoutChanged = excludedParticipants.has(previousId);
+
   filterPreviewId = null;
 
   if (
@@ -2107,6 +2160,10 @@ function clearFilterPreview(participantId = null) {
     activeHighlight?.id === previousId
   ) {
     clearSequenceHighlight();
+  }
+
+  if (layoutChanged) {
+    refreshFilteredSequence();
   }
 }
 
@@ -2164,6 +2221,7 @@ function createFilterOption(participant) {
     }
 
     updateFilterControls();
+    refreshFilteredSequence();
   });
 
   row.addEventListener("pointerenter", () => {
@@ -2171,13 +2229,13 @@ function createFilterOption(participant) {
   });
 
   row.addEventListener("pointerleave", () => {
-    if (document.activeElement !== checkbox) {
-      clearFilterPreview(participant.id);
-    }
+    clearFilterPreview(participant.id);
   });
 
   checkbox.addEventListener("focus", () => {
-    previewFilterParticipant(participant.id);
+    if (checkbox.matches(":focus-visible")) {
+      previewFilterParticipant(participant.id);
+    }
   });
 
   checkbox.addEventListener("blur", () => {
@@ -2338,6 +2396,16 @@ function updateFilterControls() {
   applyHighlighting();
 }
 
+function refreshFilteredSequence() {
+  const sequence = getSelectedSequence();
+
+  if (!sequence || workspace.hidden) {
+    return;
+  }
+
+  renderSequenceDiagram(sequence);
+}
+
 function selectAllFilterParticipants(checked) {
   excludedParticipants.clear();
 
@@ -2348,6 +2416,7 @@ function selectAllFilterParticipants(checked) {
   }
 
   updateFilterControls();
+  refreshFilteredSequence();
 }
 
 function resetSequenceFilters() {
@@ -2357,6 +2426,7 @@ function resetSequenceFilters() {
   clearSequenceHighlight();
 
   updateFilterControls();
+  refreshFilteredSequence();
 }
 
 function initializeSequenceFilters() {
