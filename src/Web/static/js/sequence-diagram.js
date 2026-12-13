@@ -43,26 +43,26 @@ const SEQUENCE_LAYOUT = {
 
 const PARTICIPANT_COLORS = {
   user: {
-    fill: "#77504f",
-    stroke: "#a37472",
+    fill: "#926a69",
+    stroke: "#bc9391",
   },
   agent: {
-    fill: "#365e5e",
-    stroke: "#689c99",
+    fill: "#507a7a",
+    stroke: "#88b5b2",
   },
   model: {
-    fill: "#4e617e",
-    stroke: "#8399b8",
+    fill: "#687d9b",
+    stroke: "#a0b2cb",
   },
 };
 
-const TOOL_COLORS = [
-  { fill: "#746039", stroke: "#a38d59" },
-  { fill: "#435e46", stroke: "#789a78" },
-  { fill: "#655275", stroke: "#9682ad" },
-  { fill: "#655548", stroke: "#a18a75" },
-  { fill: "#48666b", stroke: "#7b9da3" },
-  { fill: "#694c5c", stroke: "#a17b91" },
+const TOOL_ACCENT_COLORS = [
+  { fill: "#ff6188", stroke: "#ff819f" },
+  { fill: "#fc9867", stroke: "#fdad85" },
+  { fill: "#ffd866", stroke: "#ffe085" },
+  { fill: "#a9dc76", stroke: "#bae391" },
+  { fill: "#78dce8", stroke: "#93e3ed" },
+  { fill: "#ab9df2", stroke: "#bcb1f5" },
 ];
 
 const expandedAgents = new Set();
@@ -1973,6 +1973,69 @@ function toggleFilterDropdown() {
   setFilterDropdownOpen(!filterDropdownOpen);
 }
 
+function getFilterCheckboxes() {
+  return Array.from(
+    filterMenu.querySelectorAll('input[type="checkbox"]:not(:disabled)'),
+  );
+}
+
+function handleFilterKeyboard(event) {
+  if (!filterDropdownOpen) return;
+
+  const checkboxes = getFilterCheckboxes();
+
+  if (checkboxes.length === 0) return;
+
+  const currentIndex = checkboxes.indexOf(document.activeElement);
+
+  let nextIndex;
+
+  switch (event.key) {
+    case "ArrowDown":
+      nextIndex = Math.min(currentIndex + 1, checkboxes.length - 1);
+      break;
+
+    case "ArrowUp":
+      nextIndex =
+        currentIndex === -1
+          ? checkboxes.length - 1
+          : Math.max(currentIndex - 1, 0);
+      break;
+
+    case "Home":
+      nextIndex = 0;
+      break;
+
+    case "End":
+      nextIndex = checkboxes.length - 1;
+      break;
+
+    case "Enter":
+      if (currentIndex !== -1) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        checkboxes[currentIndex].click();
+      }
+      return;
+
+    default:
+      return;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
+
+  checkboxes[nextIndex].focus({
+    preventScroll: true,
+  });
+
+  checkboxes[nextIndex].scrollIntoView({
+    block: "nearest",
+    inline: "nearest",
+  });
+}
+
 function previewFilterParticipant(participantId) {
   if (!filterDropdownOpen) return;
 
@@ -2260,6 +2323,26 @@ function initializeSequenceFilters() {
 
   filterToggle.addEventListener("click", toggleFilterDropdown);
 
+  filterMenu.addEventListener("keydown", handleFilterKeyboard);
+
+  filterToggle.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    setFilterDropdownOpen(true);
+
+    const checkboxes = getFilterCheckboxes();
+
+    const target =
+      event.key === "ArrowDown" ? checkboxes[0] : checkboxes.at(-1);
+
+    target?.focus();
+  });
+
   filterReset.addEventListener("click", resetSequenceFilters);
 
   filterSelectAll.addEventListener("change", () => {
@@ -2274,19 +2357,24 @@ function initializeSequenceFilters() {
     }
   });
 
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !filterDropdownOpen) {
-      return;
-    }
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape" || !filterDropdownOpen) {
+        return;
+      }
 
-    event.preventDefault();
+      event.preventDefault();
+      event.stopImmediatePropagation();
 
-    setFilterDropdownOpen(false);
+      setFilterDropdownOpen(false);
 
-    filterToggle.focus({
-      preventScroll: true,
-    });
-  });
+      filterToggle.focus({
+        preventScroll: true,
+      });
+    },
+    { capture: true },
+  );
 
   updateFilterControls();
 }
