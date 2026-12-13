@@ -3413,6 +3413,10 @@ body.trace-open #trace-panel.trace-resizing {
   border-radius: 2px;
 }
 
+.trace-filter-status-color {
+  border-radius: 50%;
+}
+
 /* Scrollbar */
 
 #trace-filter-menu {

@@ -12,6 +12,7 @@ const filterLabel = document.getElementById("trace-filter-label");
 const filterReset = document.getElementById("trace-filter-reset");
 const filterSelectAll = document.getElementById("trace-filter-select-all");
 const filterParticipants = document.getElementById("trace-filter-participants");
+const filterStatuses = document.getElementById("trace-filter-statuses");
 
 let currentSequenceData = null;
 let selectedJobId = null;
@@ -65,6 +66,34 @@ const TOOL_COLORS = [
   { fill: "#694c5c", stroke: "#a17b91" },
 ];
 
+const EXECUTION_STATUSES = [
+  {
+    id: "running",
+    name: "Running",
+    color: "#e0ae62",
+  },
+  {
+    id: "completed",
+    name: "Completed",
+    color: "#57b98a",
+  },
+  {
+    id: "failed",
+    name: "Failed",
+    color: "#e08080",
+  },
+  {
+    id: "cancelled",
+    name: "Cancelled",
+    color: "#e0ae62",
+  },
+  {
+    id: "interrupted",
+    name: "Interrupted",
+    color: "#e0ae62",
+  },
+];
+
 const expandedAgents = new Set();
 
 const SEQUENCE_ANIMATION = {
@@ -106,6 +135,9 @@ let filterSequenceKey = null;
 
 const filterOptions = new Map();
 const excludedParticipants = new Set();
+
+const statusFilterOptions = new Map();
+const excludedStatuses = new Set();
 
 let filterPreviewId = null;
 
@@ -927,42 +959,6 @@ function updateArrowAnimations(messageLayouts, layoutById, activations, now) {
 
     label.setAttribute("opacity", labelProgress * separationOpacity);
   }
-}
-
-function getFilterMatches(sequence) {
-  if (!sequence || excludedParticipants.size === 0) {
-    return null;
-  }
-
-  const participantIds = new Set();
-  const spanIds = new Set();
-
-  for (const participant of sequence.participants) {
-    // Preserve top-level execution context.
-    participantIds.add(participant.id);
-
-    for (const spanId of participant.spanIds ?? []) {
-      spanIds.add(spanId);
-    }
-
-    // Evaluate internal participants.
-    for (const child of participant.children ?? []) {
-      if (excludedParticipants.has(child.id)) {
-        continue;
-      }
-
-      participantIds.add(child.id);
-
-      for (const spanId of child.spanIds ?? []) {
-        spanIds.add(spanId);
-      }
-    }
-  }
-
-  return {
-    participantIds,
-    spanIds,
-  };
 }
 
 function getHighlightMatches(sequence) {
@@ -2252,6 +2248,74 @@ function createFilterOption(participant) {
   };
 }
 
+function createStatusFilterOption(status) {
+  const row = document.createElement("label");
+
+  row.className = "trace-filter-option";
+
+  row.dataset.executionStatus = status.id;
+
+  const checkbox = document.createElement("input");
+
+  checkbox.type = "checkbox";
+
+  checkbox.checked = !excludedStatuses.has(status.id);
+
+  const name = document.createElement("span");
+
+  name.className = "trace-filter-option-name";
+  name.textContent = status.name;
+
+  const color = document.createElement("span");
+
+  color.className = "trace-filter-color trace-filter-status-color";
+
+  color.style.background = status.color;
+
+  color.setAttribute("aria-hidden", "true");
+
+  row.append(checkbox, name, color);
+
+  checkbox.addEventListener("change", () => {
+    if (checkbox.checked) {
+      excludedStatuses.delete(status.id);
+    } else {
+      excludedStatuses.add(status.id);
+    }
+
+    updateFilterControls();
+  });
+
+  return {
+    row,
+    checkbox,
+    name,
+    color,
+  };
+}
+
+function initializeStatusFilters() {
+  if (!filterStatuses) return;
+
+  if (statusFilterOptions.size > 0) return;
+
+  const heading = document.createElement("div");
+
+  heading.className = "trace-filter-heading";
+
+  heading.textContent = "Execution Status";
+
+  filterStatuses.appendChild(heading);
+
+  for (const status of EXECUTION_STATUSES) {
+    const option = createStatusFilterOption(status);
+
+    statusFilterOptions.set(status.id, option);
+
+    filterStatuses.appendChild(option.row);
+  }
+}
+
 function reconcileFilterOptions(sequence) {
   if (!filterParticipants) return;
 
@@ -2265,6 +2329,8 @@ function reconcileFilterOptions(sequence) {
     filterSequenceKey = sequenceKey;
 
     excludedParticipants.clear();
+    excludedStatuses.clear();
+
     filterOptions.clear();
 
     filterParticipants.replaceChildren();
@@ -2363,10 +2429,13 @@ function updateFilterControls() {
     return;
   }
 
-  const total = filterOptions.size;
+  const hasParticipants = filterOptions.size > 0;
+
+  const total = filterOptions.size + statusFilterOptions.size;
 
   let selected = 0;
 
+  // Participant checkboxes.
   for (const [id, option] of filterOptions) {
     const checked = !excludedParticipants.has(id);
 
@@ -2377,23 +2446,33 @@ function updateFilterControls() {
     }
   }
 
+  // Execution status checkboxes.
+  for (const [id, option] of statusFilterOptions) {
+    const checked = !excludedStatuses.has(id);
+
+    option.checkbox.checked = checked;
+    option.checkbox.disabled = !hasParticipants;
+
+    if (checked) {
+      selected++;
+    }
+  }
+
   filterSelectAll.checked = total > 0 && selected === total;
 
   filterSelectAll.indeterminate = selected > 0 && selected < total;
 
-  filterSelectAll.disabled = total === 0;
+  filterSelectAll.disabled = !hasParticipants;
 
-  filterToggle.disabled = total === 0;
-  filterReset.disabled = total === 0;
+  filterToggle.disabled = !hasParticipants;
+  filterReset.disabled = !hasParticipants;
 
   filterLabel.textContent =
     selected === total ? "All executions" : `${selected} selected`;
 
-  if (total === 0) {
+  if (!hasParticipants) {
     setFilterDropdownOpen(false);
   }
-
-  applyHighlighting();
 }
 
 function refreshFilteredSequence() {
@@ -2408,22 +2487,17 @@ function refreshFilteredSequence() {
 
 function selectAllFilterParticipants(checked) {
   excludedParticipants.clear();
+  excludedStatuses.clear();
 
   if (!checked) {
     for (const id of filterOptions.keys()) {
       excludedParticipants.add(id);
     }
+
+    for (const id of statusFilterOptions.keys()) {
+      excludedStatuses.add(id);
+    }
   }
-
-  updateFilterControls();
-  refreshFilteredSequence();
-}
-
-function resetSequenceFilters() {
-  excludedParticipants.clear();
-
-  clearFilterPreview();
-  clearSequenceHighlight();
 
   updateFilterControls();
   refreshFilteredSequence();
@@ -2495,5 +2569,18 @@ function initializeSequenceFilters() {
     { capture: true },
   );
 
+  initializeStatusFilters();
+
   updateFilterControls();
+}
+
+function resetSequenceFilters() {
+  excludedParticipants.clear();
+  excludedStatuses.clear();
+
+  clearFilterPreview();
+  clearSequenceHighlight();
+
+  updateFilterControls();
+  refreshFilteredSequence();
 }
