@@ -2876,3 +2876,40 @@ body.trace-maximized {
     padding: 10px;
   }
 }
+
+/* =========================================
+   Sidebar — Conversation Scrollbar
+   ========================================= */
+
+#conversation-list {
+  scrollbar-width: thin;
+  scrollbar-color: #555 transparent;
+  scrollbar-gutter: stable;
+}
+
+#conversation-list:hover {
+  scrollbar-color: #707070 transparent;
+}
+
+/* WebKit / Chromium fallback */
+
+#conversation-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+#conversation-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#conversation-list::-webkit-scrollbar-thumb {
+  background: #555;
+  border-radius: 999px;
+}
+
+#conversation-list::-webkit-scrollbar-thumb:hover {
+  background: #707070;
+}
+
+#conversation-list::-webkit-scrollbar-button {
+  display: none;
+}
