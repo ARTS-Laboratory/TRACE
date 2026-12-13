@@ -92,6 +92,9 @@ const participantMotion = new Map();
 const messageMotion = new Map();
 const arrowMotion = new Map();
 const knownMessageIds = new Set();
+let activeHighlight = null;
+
+const highlightListeners = new WeakSet();
 
 function saveSequenceSelection() {
   if (currentConversationId === null) return;
@@ -218,7 +221,7 @@ export function showSequenceWorkspace() {
 
 export function hideSequenceWorkspace() {
   stopSequenceAnimation();
-
+  clearSequenceHighlight();
   workspace.hidden = true;
 }
 
@@ -344,6 +347,8 @@ function resetSequenceRenderer() {
 
   renderedJobId = null;
   renderedConversationId = null;
+
+  activeHighlight = null;
 
   for (const elements of Object.values(sequenceElements)) {
     elements.clear();
@@ -792,6 +797,9 @@ function drawSequenceDiagram(sequence, layouts, messageLayouts, now) {
 
   updateContractionOpacity(layouts, messageLayouts, activations, now);
   updateArrowAnimations(messageLayouts, layoutById, activations, now);
+  bindSequenceHighlighting();
+
+  applyHighlighting();
 }
 
 function updateContractionOpacity(layouts, messageLayouts, activations, now) {
@@ -871,6 +879,60 @@ function updateArrowAnimations(messageLayouts, layoutById, activations, now) {
 
     label.setAttribute("opacity", labelProgress * separationOpacity);
   }
+}
+
+function getHighlightMatches(sequence) {
+  const participantIds = new Set();
+  const spanIds = new Set();
+
+  if (!activeHighlight || !sequence) {
+    return null;
+  }
+
+  if (activeHighlight.type === "participant") {
+    const id = activeHighlight.id;
+
+    participantIds.add(id);
+
+    for (const message of sequence.messages) {
+      if (message.from === id || message.to === id) {
+        spanIds.add(message.spanId);
+      }
+    }
+  }
+
+  if (activeHighlight.type === "span") {
+    spanIds.add(activeHighlight.id);
+  }
+
+  for (const message of sequence.messages) {
+    if (!spanIds.has(message.spanId)) continue;
+
+    participantIds.add(message.from);
+    participantIds.add(message.to);
+  }
+
+  // Preserve the parent agent as execution context.
+  for (const participant of sequence.participants) {
+    if (participant.type !== "agent") continue;
+
+    const containsMatch =
+      participantIds.has(participant.id) ||
+      participant.children?.some((child) => participantIds.has(child.id));
+
+    if (containsMatch) {
+      participantIds.add(participant.id);
+
+      for (const spanId of participant.spanIds ?? []) {
+        spanIds.add(spanId);
+      }
+    }
+  }
+
+  return {
+    participantIds,
+    spanIds,
+  };
 }
 
 function calculateActivationLayout(sequence, layouts, messageLayouts) {
@@ -1746,4 +1808,110 @@ function hasActiveMessageMotion(now) {
   }
 
   return false;
+}
+
+function applyHighlighting() {
+  const sequence = animationSequence;
+
+  const matches = getHighlightMatches(sequence);
+
+  function apply(element, highlighted) {
+    element.setAttribute(
+      "data-highlight",
+      !matches ? "normal" : highlighted ? "active" : "dimmed",
+    );
+  }
+
+  // Participant headers.
+  for (const [id, element] of sequenceElements.participants) {
+    apply(element, matches?.participantIds.has(id));
+  }
+
+  // Participant lifelines.
+  for (const [id, element] of sequenceElements.lifelines) {
+    apply(element, matches?.participantIds.has(id));
+  }
+
+  // Activation rectangles.
+  for (const [id, element] of sequenceElements.activations) {
+    apply(element, matches?.spanIds.has(id));
+  }
+
+  // Request and return arrows.
+  for (const element of sequenceElements.messages.values()) {
+    const spanId = element.getAttribute("data-span-id");
+
+    apply(element, matches?.spanIds.has(spanId));
+  }
+}
+
+function setSequenceHighlight(type, id) {
+  if (!id) return;
+
+  if (activeHighlight?.type === type && activeHighlight?.id === id) {
+    return;
+  }
+
+  activeHighlight = {
+    type,
+    id,
+  };
+
+  applyHighlighting();
+}
+
+function clearSequenceHighlight() {
+  if (!activeHighlight) return;
+
+  activeHighlight = null;
+
+  applyHighlighting();
+}
+
+function bindHighlightEvents(element, type, id) {
+  if (highlightListeners.has(element)) return;
+
+  highlightListeners.add(element);
+
+  element.addEventListener("pointerenter", () => {
+    setSequenceHighlight(type, id);
+  });
+
+  element.addEventListener("pointerleave", () => {
+    if (activeHighlight?.type === type && activeHighlight?.id === id) {
+      clearSequenceHighlight();
+    }
+  });
+}
+
+function bindSequenceHighlighting() {
+  if (activeHighlight?.type === "participant") {
+    if (!sequenceElements.participants.has(activeHighlight.id)) {
+      activeHighlight = null;
+    }
+  }
+
+  if (activeHighlight?.type === "span") {
+    if (!sequenceElements.activations.has(activeHighlight.id)) {
+      activeHighlight = null;
+    }
+  }
+
+  for (const [id, element] of sequenceElements.participants) {
+    bindHighlightEvents(element, "participant", id);
+  }
+
+  for (const [id, element] of sequenceElements.lifelines) {
+    bindHighlightEvents(element, "participant", id);
+  }
+
+  for (const [id, element] of sequenceElements.activations) {
+    bindHighlightEvents(element, "span", id);
+  }
+
+  for (const element of sequenceElements.messages.values()) {
+    const spanId = element.getAttribute("data-span-id");
+
+    bindHighlightEvents(element, "span", spanId);
+  }
 }

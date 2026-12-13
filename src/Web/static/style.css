@@ -3079,3 +3079,69 @@ body.trace-open #trace-panel.trace-resizing {
   .trace-sequence-message-label {
   fill: #e0ae62;
 }
+
+/* =========================================
+   TRACE — Shared Highlighting
+   Phase 5C.7.1
+   ========================================= */
+
+:root {
+  --trace-highlight-duration: 100ms;
+  --trace-dim-brightness: 0.25;
+}
+
+/* Keep highlighting independent of animation opacity. */
+
+.trace-sequence-participant,
+.trace-sequence-lifeline,
+.trace-sequence-activation,
+.trace-sequence-message {
+  transition: filter var(--trace-highlight-duration) ease;
+}
+
+.trace-sequence-svg [data-highlight="normal"],
+.trace-sequence-svg [data-highlight="active"] {
+  filter: brightness(1);
+}
+
+.trace-sequence-svg [data-highlight="dimmed"] {
+  filter: brightness(var(--trace-dim-brightness));
+}
+
+/* Highlighted participant headers. */
+
+.trace-sequence-participant[data-highlight="active"] rect {
+  stroke: #ddd;
+  stroke-width: 1.5px;
+}
+
+/* Interactive execution elements. */
+
+.trace-sequence-participant,
+.trace-sequence-activation,
+.trace-sequence-message-line {
+  cursor: pointer;
+}
+
+/* Enable lifeline hovering. */
+
+.trace-sequence-lifeline {
+  pointer-events: stroke;
+}
+
+/* Enable message label hovering. */
+
+.trace-sequence-message-label {
+  pointer-events: visiblePainted;
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .trace-sequence-participant,
+  .trace-sequence-lifeline,
+  .trace-sequence-activation,
+  .trace-sequence-message {
+    transition: none;
+  }
+}
