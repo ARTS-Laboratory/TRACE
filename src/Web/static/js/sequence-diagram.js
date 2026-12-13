@@ -43,26 +43,26 @@ const SEQUENCE_LAYOUT = {
 
 const PARTICIPANT_COLORS = {
   user: {
-    fill: "#926a69",
-    stroke: "#bc9391",
+    fill: "#77504f",
+    stroke: "#a37472",
   },
   agent: {
-    fill: "#507a7a",
-    stroke: "#88b5b2",
+    fill: "#365e5e",
+    stroke: "#689c99",
   },
   model: {
-    fill: "#687d9b",
-    stroke: "#a0b2cb",
+    fill: "#4e617e",
+    stroke: "#8399b8",
   },
 };
 
 const TOOL_COLORS = [
-  { fill: "#ff6188", stroke: "#ff819f" },
-  { fill: "#fc9867", stroke: "#fdad85" },
-  { fill: "#ffd866", stroke: "#ffe085" },
-  { fill: "#a9dc76", stroke: "#bae391" },
-  { fill: "#78dce8", stroke: "#93e3ed" },
-  { fill: "#ab9df2", stroke: "#bcb1f5" },
+  { fill: "#746039", stroke: "#a38d59" },
+  { fill: "#435e46", stroke: "#789a78" },
+  { fill: "#655275", stroke: "#9682ad" },
+  { fill: "#655548", stroke: "#a18a75" },
+  { fill: "#48666b", stroke: "#7b9da3" },
+  { fill: "#694c5c", stroke: "#a17b91" },
 ];
 
 const expandedAgents = new Set();
@@ -900,6 +900,42 @@ function updateArrowAnimations(messageLayouts, layoutById, activations, now) {
 
     label.setAttribute("opacity", labelProgress * separationOpacity);
   }
+}
+
+function getFilterMatches(sequence) {
+  if (!sequence || excludedParticipants.size === 0) {
+    return null;
+  }
+
+  const participantIds = new Set();
+  const spanIds = new Set();
+
+  for (const participant of sequence.participants) {
+    // Preserve top-level execution context.
+    participantIds.add(participant.id);
+
+    for (const spanId of participant.spanIds ?? []) {
+      spanIds.add(spanId);
+    }
+
+    // Evaluate internal participants.
+    for (const child of participant.children ?? []) {
+      if (excludedParticipants.has(child.id)) {
+        continue;
+      }
+
+      participantIds.add(child.id);
+
+      for (const spanId of child.spanIds ?? []) {
+        spanIds.add(spanId);
+      }
+    }
+  }
+
+  return {
+    participantIds,
+    spanIds,
+  };
 }
 
 function getHighlightMatches(sequence) {
@@ -1834,13 +1870,24 @@ function hasActiveMessageMotion(now) {
 function applyHighlighting() {
   const sequence = animationSequence;
 
-  const matches = getHighlightMatches(sequence);
+  const hoverMatches = getHighlightMatches(sequence);
+
+  const filterMatches = getFilterMatches(sequence);
+
+  const matches = hoverMatches ?? filterMatches;
 
   function apply(element, highlighted) {
-    element.setAttribute(
-      "data-highlight",
-      !matches ? "normal" : highlighted ? "active" : "dimmed",
-    );
+    let state = "normal";
+
+    if (matches) {
+      if (!highlighted) {
+        state = "dimmed";
+      } else if (hoverMatches) {
+        state = "active";
+      }
+    }
+
+    element.setAttribute("data-highlight", state);
   }
 
   // Participant headers.
@@ -2287,6 +2334,8 @@ function updateFilterControls() {
   if (total === 0) {
     setFilterDropdownOpen(false);
   }
+
+  applyHighlighting();
 }
 
 function selectAllFilterParticipants(checked) {
