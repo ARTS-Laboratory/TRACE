@@ -762,6 +762,8 @@ function renderActivation(svg, activation) {
   rectangle.appendChild(tooltip);
 
   svg.appendChild(rectangle);
+
+  return rectangle;
 }
 
 function createMessageMarkers(svg) {
@@ -801,10 +803,9 @@ function createMessageMarkers(svg) {
     marker.appendChild(arrow);
     definitions.appendChild(marker);
   }
+  svg.appendChild(definitions);
 
-  svg.appendChild(rectangle);
-
-  return rectangle;
+  return definitions;
 }
 
 function getMessageEndpoint(participantLayout, otherLayout, y, activations) {
