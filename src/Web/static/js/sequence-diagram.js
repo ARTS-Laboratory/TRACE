@@ -63,8 +63,8 @@ const expandedAgents = new Set();
 const SEQUENCE_ANIMATION = {
   horizontalDuration: 380,
   verticalDuration: 340,
-  arrowDuration: 50,
-  labelDuration: 50,
+  arrowDuration: 100,
+  labelDuration: 100,
   collapseFadeDuration: 90,
 
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -772,12 +772,22 @@ function drawSequenceDiagram(sequence, layouts, messageLayouts, now) {
         Number(a.participant.type !== "agent") || b.x - a.x,
   );
 
+  let previousElement = null;
+
   for (const layout of orderedHeaders) {
     const element = sequenceElements.participants.get(layout.participant.id);
 
-    if (element) {
-      sequenceLayers.participants.appendChild(element);
+    if (!element) continue;
+
+    const expectedPosition = previousElement
+      ? previousElement.nextElementSibling
+      : sequenceLayers.participants.firstElementChild;
+
+    if (element !== expectedPosition) {
+      sequenceLayers.participants.insertBefore(element, expectedPosition);
     }
+
+    previousElement = element;
   }
 
   updateContractionOpacity(layouts, messageLayouts, activations, now);
@@ -848,9 +858,18 @@ function updateArrowAnimations(messageLayouts, layoutById, activations, now) {
     line.setAttribute("x1", x1);
     line.setAttribute("x2", animatedX2);
 
-    line.setAttribute("opacity", progress > 0 ? 1 : 0);
+    const direction = Math.sign(destination.centerX - source.centerX);
 
-    label.setAttribute("opacity", labelProgress);
+    const availableDistance = (x2 - x1) * direction;
+
+    const separationOpacity = Math.max(
+      0,
+      Math.min(1, (availableDistance - 8) / 24),
+    );
+
+    line.setAttribute("opacity", progress > 0 ? separationOpacity : 0);
+
+    label.setAttribute("opacity", labelProgress * separationOpacity);
   }
 }
 
@@ -1493,6 +1512,22 @@ function renderSequenceDiagram(sequence) {
 }
 
 function getMessageOrigin(targetLayouts, index, now) {
+  const message = targetLayouts[index].message;
+
+  if (message.type === "return") {
+    const activation = sequenceElements.activations.get(message.spanId);
+
+    if (activation) {
+      const y = Number(activation.getAttribute("y"));
+
+      const height = Number(activation.getAttribute("height"));
+
+      if (Number.isFinite(y) && Number.isFinite(height)) {
+        return y + height;
+      }
+    }
+  }
+
   if (index === 0) {
     return targetLayouts[index].y;
   }
