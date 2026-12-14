@@ -139,7 +139,7 @@ const excludedParticipants = new Set();
 const statusFilterOptions = new Map();
 const excludedStatuses = new Set();
 
-let filterPreviewId = null;
+let filterPreview = null;
 
 const highlightListeners = new WeakSet();
 
@@ -268,13 +268,13 @@ export function showSequenceWorkspace() {
 }
 
 export function hideSequenceWorkspace() {
-  stopSequenceAnimation();
+  workspace.hidden = true;
 
   setFilterDropdownOpen(false);
 
   clearSequenceHighlight();
 
-  workspace.hidden = true;
+  stopSequenceAnimation();
 }
 
 export function clearSequenceWorkspace() {
@@ -469,7 +469,15 @@ function getParticipantColor(participant) {
 function isParticipantIncluded(participantId) {
   return (
     !excludedParticipants.has(participantId) ||
-    filterPreviewId === participantId
+    (filterPreview?.type === "participant" &&
+      filterPreview.id === participantId)
+  );
+}
+
+function isStatusIncluded(status) {
+  return (
+    !excludedStatuses.has(status) ||
+    (filterPreview?.type === "status" && filterPreview.id === status)
   );
 }
 
@@ -494,7 +502,7 @@ function getIncludedSpanIds(sequence) {
 
         if (!span) continue;
 
-        if (!excludedStatuses.has(span.status)) {
+        if (isStatusIncluded(span.status)) {
           includedSpanIds.add(spanId);
         }
       }
@@ -1026,6 +1034,43 @@ function getHighlightMatches(sequence) {
 
   if (activeHighlight.type === "span") {
     spanIds.add(activeHighlight.id);
+  }
+
+  if (activeHighlight.type === "status") {
+    const includedSpanIds = getIncludedSpanIds(sequence);
+
+    for (const participant of sequence.participants) {
+      if (participant.type !== "agent" || !expandedAgents.has(participant.id)) {
+        continue;
+      }
+
+      for (const child of participant.children ?? []) {
+        for (const spanId of child.spanIds ?? []) {
+          if (!includedSpanIds.has(spanId)) {
+            continue;
+          }
+
+          const span = sequence.spans.find((item) => item.spanId === spanId);
+
+          if (span?.status === activeHighlight.id) {
+            spanIds.add(spanId);
+            participantIds.add(child.id);
+          }
+        }
+      }
+    }
+
+    // Do not dim the diagram if nothing matches.
+    if (spanIds.size === 0) {
+      return null;
+    }
+
+    // Preserve the User participant.
+    for (const participant of sequence.participants) {
+      if (participant.type === "user") {
+        participantIds.add(participant.id);
+      }
+    }
   }
 
   for (const message of sequence.messages) {
@@ -1589,7 +1634,7 @@ function reconcileParticipantMotion(
       motion.targetX = currentX;
       motion.startedAt = now;
       motion.exiting = true;
-      motion.filteredExit = false;
+      motion.filteredExit = true;
 
       continue;
     }
@@ -1612,6 +1657,7 @@ function reconcileParticipantMotion(
     motion.targetX = parentLayout.x;
     motion.startedAt = now;
     motion.exiting = true;
+    motion.filteredExit = false;
   }
 }
 
@@ -2044,7 +2090,8 @@ function bindSequenceHighlighting() {
     const visible = sequenceElements.participants.has(activeHighlight.id);
 
     const previewed =
-      filterPreviewId === activeHighlight.id &&
+      filterPreview?.type === "participant" &&
+      filterPreview.id === activeHighlight.id &&
       filterOptions.has(activeHighlight.id);
 
     if (!visible && !previewed) {
@@ -2054,6 +2101,17 @@ function bindSequenceHighlighting() {
 
   if (activeHighlight?.type === "span") {
     if (!sequenceElements.activations.has(activeHighlight.id)) {
+      activeHighlight = null;
+    }
+  }
+
+  if (activeHighlight?.type === "status") {
+    const previewed =
+      filterPreview?.type === "status" &&
+      filterPreview.id === activeHighlight.id &&
+      statusFilterOptions.has(activeHighlight.id);
+
+    if (!previewed) {
       activeHighlight = null;
     }
   }
@@ -2170,44 +2228,73 @@ function handleFilterKeyboard(event) {
   });
 }
 
-function previewFilterParticipant(participantId) {
+function isPreviewExcluded(preview) {
+  if (!preview) return false;
+
+  if (preview.type === "participant") {
+    return excludedParticipants.has(preview.id);
+  }
+
+  if (preview.type === "status") {
+    return excludedStatuses.has(preview.id);
+  }
+
+  return false;
+}
+
+function previewFilter(type, id) {
   if (!filterDropdownOpen) return;
 
-  if (filterPreviewId === participantId) {
+  if (filterPreview?.type === type && filterPreview?.id === id) {
     return;
   }
 
-  const previousId = filterPreviewId;
+  const previous = filterPreview;
 
-  const layoutChanged =
-    excludedParticipants.has(previousId) ||
-    excludedParticipants.has(participantId);
+  const next = {
+    type,
+    id,
+  };
 
-  filterPreviewId = participantId;
+  const layoutChanged = isPreviewExcluded(previous) || isPreviewExcluded(next);
 
-  setSequenceHighlight("participant", participantId);
+  filterPreview = next;
+
+  setSequenceHighlight(type, id);
 
   if (layoutChanged) {
     refreshFilteredSequence();
   }
 }
 
-function clearFilterPreview(participantId = null) {
-  if (filterPreviewId === null) return;
+function previewFilterParticipant(participantId) {
+  previewFilter("participant", participantId);
+}
 
-  if (participantId !== null && participantId !== filterPreviewId) {
+function previewFilterStatus(status) {
+  previewFilter("status", status);
+}
+
+function clearFilterPreview(type = null, id = null) {
+  if (!filterPreview) return;
+
+  if (type !== null && filterPreview.type !== type) {
     return;
   }
 
-  const previousId = filterPreviewId;
+  if (id !== null && filterPreview.id !== id) {
+    return;
+  }
 
-  const layoutChanged = excludedParticipants.has(previousId);
+  const previous = filterPreview;
 
-  filterPreviewId = null;
+  const layoutChanged = isPreviewExcluded(previous);
+
+  filterPreview = null;
 
   if (
-    activeHighlight?.type === "participant" &&
-    activeHighlight?.id === previousId
+    activeHighlight?.type === previous.type &&
+    activeHighlight?.id === previous.id
   ) {
     clearSequenceHighlight();
   }
@@ -2279,7 +2366,7 @@ function createFilterOption(participant) {
   });
 
   row.addEventListener("pointerleave", () => {
-    clearFilterPreview(participant.id);
+    clearFilterPreview("participant", participant.id);
   });
 
   checkbox.addEventListener("focus", () => {
@@ -2290,7 +2377,7 @@ function createFilterOption(participant) {
 
   checkbox.addEventListener("blur", () => {
     if (!row.matches(":hover")) {
-      clearFilterPreview(participant.id);
+      clearFilterPreview("participant", participant.id);
     }
   });
 
@@ -2339,6 +2426,26 @@ function createStatusFilterOption(status) {
 
     updateFilterControls();
     refreshFilteredSequence();
+  });
+
+  row.addEventListener("pointerenter", () => {
+    previewFilterStatus(status.id);
+  });
+
+  row.addEventListener("pointerleave", () => {
+    clearFilterPreview("status", status.id);
+  });
+
+  checkbox.addEventListener("focus", () => {
+    if (checkbox.matches(":focus-visible")) {
+      previewFilterStatus(status.id);
+    }
+  });
+
+  checkbox.addEventListener("blur", () => {
+    if (!row.matches(":hover")) {
+      clearFilterPreview("status", status.id);
+    }
   });
 
   return {
@@ -2399,7 +2506,7 @@ function reconcileFilterOptions(sequence) {
   for (const [id, option] of filterOptions) {
     if (activeIds.has(id)) continue;
 
-    clearFilterPreview(id);
+    clearFilterPreview("participant", id);
 
     option.row.remove();
 
