@@ -4,6 +4,8 @@ import {
   initializeSequenceInspector,
   isSequenceInspectorOpen,
   closeSequenceInspector,
+  getSelectedSpanId,
+  selectInspectorSpan,
 } from "./sequence-inspector.js";
 
 const workspace = document.getElementById("trace-workspace");
@@ -185,7 +187,7 @@ export function restoreSequenceSelection(savedState) {
 
 export function initializeSequenceWorkspace() {
   initializeSequenceFilters();
-  initializeSequenceInspector();
+  initializeSequenceInspector(applyHighlighting);
 
   sequenceSelect.addEventListener("change", () => {
     expandedAgents.clear();
@@ -982,41 +984,44 @@ function updateContractionOpacity(layouts, messageLayouts, activations, now) {
 function updateArrowAnimations(messageLayouts, layoutById, activations, now) {
   for (const layout of messageLayouts) {
     const { message, y } = layout;
-
     const group = sequenceElements.messages.get(message.id);
 
     if (!group) continue;
 
     const source = layoutById.get(message.from);
-
     const destination = layoutById.get(message.to);
 
     if (!source || !destination) continue;
 
     const x1 = getMessageEndpoint(source, destination, y, activations);
-
     const x2 = getMessageEndpoint(destination, source, y, activations);
-
     const progress = getArrowProgress(message.id, now);
-
     const labelProgress = getLabelProgress(message.id, now);
-
     const line = group.querySelector(".trace-sequence-message-line");
-
     const label = group.querySelector(".trace-sequence-message-label");
-
     const animatedX2 = interpolate(x1, x2, progress);
+    const hitArea = group.querySelector(".trace-sequence-message-hit-area");
+
+    hitArea.setAttribute("x1", x1);
+    hitArea.setAttribute("x2", animatedX2);
 
     line.setAttribute("x1", x1);
     line.setAttribute("x2", animatedX2);
 
     const direction = Math.sign(destination.centerX - source.centerX);
-
     const availableDistance = (x2 - x1) * direction;
-
     const separationOpacity = Math.max(
       0,
       Math.min(1, (availableDistance - 8) / 24),
+    );
+
+    hitArea.setAttribute(
+      "pointer-events",
+      progress > 0 &&
+        separationOpacity > 0 &&
+        !messageMotion.get(message.id)?.exiting
+        ? "stroke"
+        : "none",
     );
 
     line.setAttribute("opacity", progress > 0 ? separationOpacity : 0);
@@ -1025,16 +1030,39 @@ function updateArrowAnimations(messageLayouts, layoutById, activations, now) {
   }
 }
 
+function getEffectiveHighlight() {
+  if (activeHighlight) {
+    return activeHighlight;
+  }
+
+  const selectedSpanId = getSelectedSpanId();
+
+  if (
+    selectedSpanId &&
+    sequenceElements.activations.has(selectedSpanId) &&
+    !messageMotion.get(`${selectedSpanId}:start`)?.exiting
+  ) {
+    return {
+      type: "span",
+      id: selectedSpanId,
+    };
+  }
+
+  return null;
+}
+
 function getHighlightMatches(sequence) {
   const participantIds = new Set();
   const spanIds = new Set();
 
-  if (!activeHighlight || !sequence) {
+  const highlight = getEffectiveHighlight();
+
+  if (!highlight || !sequence) {
     return null;
   }
 
-  if (activeHighlight.type === "participant") {
-    const id = activeHighlight.id;
+  if (highlight.type === "participant") {
+    const id = highlight.id;
 
     participantIds.add(id);
 
@@ -1045,11 +1073,11 @@ function getHighlightMatches(sequence) {
     }
   }
 
-  if (activeHighlight.type === "span") {
-    spanIds.add(activeHighlight.id);
+  if (highlight.type === "span") {
+    spanIds.add(highlight.id);
   }
 
-  if (activeHighlight.type === "status") {
+  if (highlight.type === "status") {
     const includedSpanIds = getIncludedSpanIds(sequence);
     const spansById = new Map(
       sequence.spans.map((span) => [span.spanId, span]),
@@ -1068,7 +1096,7 @@ function getHighlightMatches(sequence) {
 
           const span = spansById.get(spanId);
 
-          if (span?.status === activeHighlight.id) {
+          if (span?.status === highlight.id) {
             spanIds.add(spanId);
             participantIds.add(child.id);
           }
@@ -1211,6 +1239,8 @@ function renderActivation(svg, activation) {
 
   rectangle.appendChild(tooltip);
 
+  bindExecutionSelection(rectangle, span.spanId);
+
   svg.appendChild(rectangle);
 
   return rectangle;
@@ -1344,7 +1374,21 @@ function renderMessage(svg, messageLayout, layoutById, activations) {
       ? `${message.label} · ${formatDuration(message.duration)}`
       : message.label;
 
-  group.append(line, label);
+  const hitArea = createSVGElement("line", {
+    x1,
+    x2,
+
+    y1: y,
+    y2: y,
+
+    class: "trace-sequence-message-hit-area",
+
+    "aria-hidden": "true",
+  });
+
+  group.append(line, hitArea, label);
+
+  bindExecutionSelection(group, message.spanId);
 
   svg.appendChild(group);
 
@@ -1491,20 +1535,16 @@ function updateActivation(rectangle, activation) {
 
 function updateMessage(group, messageLayout, layoutById, activations) {
   const { message, y } = messageLayout;
-
   const source = layoutById.get(message.from);
-
   const destination = layoutById.get(message.to);
 
   if (!source || !destination) return;
 
   const x1 = getMessageEndpoint(source, destination, y, activations);
-
   const x2 = getMessageEndpoint(destination, source, y, activations);
-
   const line = group.querySelector(".trace-sequence-message-line");
-
   const label = group.querySelector(".trace-sequence-message-label");
+  const hitArea = group.querySelector(".trace-sequence-message-hit-area");
 
   line.setAttribute("x1", x1);
   line.setAttribute("x2", x2);
@@ -1513,8 +1553,13 @@ function updateMessage(group, messageLayout, layoutById, activations) {
   line.setAttribute("y2", y);
 
   label.setAttribute("x", (x1 + x2) / 2);
-
   label.setAttribute("y", y - SEQUENCE_LAYOUT.messageLabelOffset);
+
+  hitArea.setAttribute("x1", x1);
+  hitArea.setAttribute("x2", x2);
+
+  hitArea.setAttribute("y1", y);
+  hitArea.setAttribute("y2", y);
 
   label.textContent =
     message.type === "return" && Number.isFinite(message.duration)
@@ -2035,6 +2080,7 @@ function applyHighlighting() {
   const sequence = animationSequence;
 
   const matches = getHighlightMatches(sequence);
+  const selectedSpanId = getSelectedSpanId();
 
   function apply(element, highlighted) {
     element.setAttribute(
@@ -2056,6 +2102,12 @@ function applyHighlighting() {
   // Activation rectangles.
   for (const [id, element] of sequenceElements.activations) {
     apply(element, matches?.spanIds.has(id));
+
+    const selected = id === selectedSpanId;
+
+    element.setAttribute("data-selected", String(selected));
+
+    element.setAttribute("aria-pressed", String(selected));
   }
 
   // Request and return arrows.
@@ -2063,6 +2115,12 @@ function applyHighlighting() {
     const spanId = element.getAttribute("data-span-id");
 
     apply(element, matches?.spanIds.has(spanId));
+
+    const selected = spanId === selectedSpanId;
+
+    element.setAttribute("data-selected", String(selected));
+
+    element.setAttribute("aria-pressed", String(selected));
   }
 }
 
@@ -2087,6 +2145,49 @@ function clearSequenceHighlight() {
   activeHighlight = null;
 
   applyHighlighting();
+}
+
+function selectSequenceExecution(spanId) {
+  const sequence = getSelectedSequence();
+
+  if (!sequence || workspace.hidden) {
+    return;
+  }
+
+  const span = sequence.spans.find((item) => item.spanId === spanId);
+
+  if (!span) return;
+
+  if (messageMotion.get(`${spanId}:start`)?.exiting) {
+    return;
+  }
+
+  selectInspectorSpan(span);
+}
+
+function bindExecutionSelection(element, spanId) {
+  element.setAttribute("role", "button");
+
+  element.setAttribute("tabindex", "0");
+
+  element.setAttribute("aria-pressed", "false");
+
+  element.setAttribute("aria-label", "Inspect execution");
+
+  element.addEventListener("click", () => {
+    selectSequenceExecution(spanId);
+  });
+
+  element.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    selectSequenceExecution(spanId);
+  });
 }
 
 function bindHighlightEvents(element, type, id) {

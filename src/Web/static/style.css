@@ -3719,3 +3719,174 @@ body.trace-open #trace-panel.trace-resizing {
     transition: none;
   }
 }
+
+/* =========================================
+   TRACE — Execution Selection
+   Phase 5C.8.3
+   ========================================= */
+
+/* Invisible arrow hit area */
+
+.trace-sequence-message-hit-area {
+  stroke: transparent;
+  stroke-width: 16px;
+  fill: none;
+
+  cursor: pointer;
+}
+
+.trace-sequence-message,
+.trace-sequence-message-label {
+  cursor: pointer;
+}
+
+/* Persistent execution selection */
+
+.trace-sequence-activation[data-selected="true"] {
+  stroke: #ececec;
+  stroke-width: 2px;
+}
+
+.trace-sequence-message[data-selected="true"] .trace-sequence-message-line {
+  stroke-width: 2px;
+}
+
+.trace-sequence-message[data-selected="true"] .trace-sequence-message-label {
+  font-weight: 600;
+}
+
+/* Keyboard accessibility */
+
+.trace-sequence-activation:focus-visible {
+  outline: none;
+
+  stroke: #fff;
+  stroke-width: 2.5px;
+}
+
+.trace-sequence-message:focus-visible {
+  outline: none;
+}
+
+.trace-sequence-message:focus-visible .trace-sequence-message-line {
+  stroke: #fff;
+  stroke-width: 2.5px;
+}
+
+/* =========================================
+   TRACE — Basic Inspector Overview
+   ========================================= */
+
+.trace-inspector-section {
+  padding: 16px 14px;
+
+  border-bottom: 1px solid #444;
+}
+
+.trace-inspector-type {
+  margin-bottom: 8px;
+
+  color: #999;
+
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.trace-inspector-execution-title {
+  margin: 0 0 8px;
+
+  color: #ececec;
+
+  font-size: 1rem;
+  font-weight: 600;
+
+  overflow-wrap: anywhere;
+}
+
+.trace-inspector-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+
+  color: #999;
+
+  font-size: 0.75rem;
+  text-transform: capitalize;
+}
+
+.trace-inspector-status::before {
+  content: "";
+
+  width: 7px;
+  height: 7px;
+
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.trace-inspector-status[data-status="completed"] {
+  color: #57b98a;
+}
+
+.trace-inspector-status[data-status="failed"] {
+  color: #e08080;
+}
+
+.trace-inspector-status[data-status="running"],
+.trace-inspector-status[data-status="cancelled"],
+.trace-inspector-status[data-status="interrupted"] {
+  color: #e0ae62;
+}
+
+.trace-inspector-section-title {
+  margin: 0 0 14px;
+
+  color: #999;
+
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.trace-inspector-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  min-width: 0;
+
+  margin-bottom: 12px;
+}
+
+.trace-inspector-field:last-child {
+  margin-bottom: 0;
+}
+
+.trace-inspector-field strong {
+  color: #ddd;
+
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.trace-inspector-value {
+  padding: 8px 10px;
+
+  border: 1px solid #444;
+  border-radius: 6px;
+
+  background: #202020;
+  color: #bbb;
+
+  font:
+    0.75rem/1.5 ui-monospace,
+    monospace;
+
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+
+  user-select: text;
+}
