@@ -1,5 +1,10 @@
 import { formatDuration } from "./sequence-data.js";
 import { saveUIState } from "./ui-state.js";
+import {
+  initializeSequenceInspector,
+  isSequenceInspectorOpen,
+  closeSequenceInspector,
+} from "./sequence-inspector.js";
 
 const workspace = document.getElementById("trace-workspace");
 const sequenceSelect = document.getElementById("trace-sequence-select");
@@ -180,6 +185,8 @@ export function restoreSequenceSelection(savedState) {
 
 export function initializeSequenceWorkspace() {
   initializeSequenceFilters();
+  initializeSequenceInspector();
+
   sequenceSelect.addEventListener("change", () => {
     expandedAgents.clear();
 
@@ -272,6 +279,8 @@ export function hideSequenceWorkspace() {
 
   setFilterDropdownOpen(false);
 
+  closeSequenceInspector();
+
   clearSequenceHighlight();
 
   stopSequenceAnimation();
@@ -341,6 +350,10 @@ function renderSelectedSequence() {
   const switchingSequence =
     renderedJobId !== sequence?.jobId ||
     renderedConversationId !== sequence?.conversationId;
+
+  if (switchingSequence) {
+    closeSequenceInspector();
+  }
 
   if (!sequence) {
     resetSequenceRenderer();
@@ -2726,18 +2739,36 @@ function initializeSequenceFilters() {
   document.addEventListener(
     "keydown",
     (event) => {
-      if (event.key !== "Escape" || !filterDropdownOpen) {
+      if (event.key !== "Escape") {
         return;
       }
 
-      event.preventDefault();
-      event.stopImmediatePropagation();
+      // First priority: filter dropdown.
+      if (filterDropdownOpen) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
 
-      setFilterDropdownOpen(false);
+        setFilterDropdownOpen(false);
 
-      filterToggle.focus({
-        preventScroll: true,
-      });
+        filterToggle.focus({
+          preventScroll: true,
+        });
+
+        return;
+      }
+
+      // Second priority: metadata inspector.
+      if (isSequenceInspectorOpen()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        closeSequenceInspector();
+
+        return;
+      }
+
+      // Otherwise allow the existing TRACE
+      // workspace Escape handler to execute.
     },
     { capture: true },
   );

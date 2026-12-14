@@ -3456,3 +3456,266 @@ body.trace-open #trace-panel.trace-resizing {
     transition: none;
   }
 }
+
+/* =========================================
+   TRACE — Metadata Side Inspector
+   Phase 5C.8.2
+   ========================================= */
+
+:root {
+  --trace-inspector-width: 340px;
+  --trace-inspector-duration: 140ms;
+  --trace-inspector-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Inspector toolbar button */
+
+#trace-inspector-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  padding: 7px 10px;
+
+  border: 1px solid #555;
+  border-radius: 6px;
+
+  background: #242424;
+  color: #ddd;
+
+  font: inherit;
+  font-size: 0.8rem;
+
+  cursor: pointer;
+
+  transition:
+    background 100ms ease,
+    border-color 100ms ease,
+    color 100ms ease;
+}
+
+#trace-inspector-toggle:hover {
+  background: #343434;
+  border-color: #666;
+  color: #ececec;
+}
+
+#trace-inspector-toggle[aria-expanded="true"] {
+  background: #383838;
+  border-color: #777;
+  color: #ececec;
+}
+
+#trace-inspector-toggle svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+/* Docked inspector */
+
+#trace-inspector {
+  --inspector-panel-width: min(var(--trace-inspector-width), 45vw);
+
+  display: flex;
+  flex-direction: column;
+
+  flex: 0 0 auto;
+
+  width: 0;
+  min-width: 0;
+  min-height: 0;
+
+  overflow: hidden;
+
+  background: #242424;
+
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+
+  transition:
+    width var(--trace-inspector-duration) var(--trace-inspector-ease),
+    opacity 100ms ease,
+    visibility 0s linear var(--trace-inspector-duration);
+}
+
+#trace-inspector.is-open {
+  width: var(--inspector-panel-width);
+
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+
+  transition-delay: 0s;
+}
+
+/* Fixed-width inner container prevents text
+   reflow during the opening animation. */
+
+#trace-inspector-inner {
+  display: flex;
+  flex-direction: column;
+
+  width: var(--inspector-panel-width);
+  height: 100%;
+
+  min-height: 0;
+
+  flex-shrink: 0;
+
+  box-sizing: border-box;
+
+  border-left: 1px solid #484848;
+}
+
+/* Inspector header */
+
+#trace-inspector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  flex-shrink: 0;
+
+  gap: 12px;
+  padding: 12px 14px;
+
+  background: #292929;
+
+  border-bottom: 1px solid #444;
+}
+
+#trace-inspector-title {
+  margin: 0;
+
+  color: #ddd;
+
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+#trace-inspector-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 28px;
+  height: 28px;
+
+  padding: 5px;
+
+  border: 1px solid transparent;
+  border-radius: 5px;
+
+  background: transparent;
+  color: #999;
+
+  cursor: pointer;
+
+  transition:
+    background 100ms ease,
+    color 100ms ease;
+}
+
+#trace-inspector-close:hover {
+  background: #383838;
+  color: #ececec;
+}
+
+#trace-inspector-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Independently scrollable content */
+
+#trace-inspector-content {
+  flex: 1;
+
+  min-width: 0;
+  min-height: 0;
+
+  overflow: auto;
+  overscroll-behavior: contain;
+
+  scrollbar-width: thin;
+  scrollbar-color: #555 transparent;
+}
+
+#trace-inspector-content:hover {
+  scrollbar-color: #707070 transparent;
+}
+
+#trace-inspector-content::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+#trace-inspector-content::-webkit-scrollbar-thumb {
+  background: #555;
+  border-radius: 999px;
+}
+
+#trace-inspector-content::-webkit-scrollbar-thumb:hover {
+  background: #707070;
+}
+
+/* Empty state */
+
+#trace-inspector-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+
+  min-height: 220px;
+
+  gap: 10px;
+  padding: 24px;
+
+  text-align: center;
+  color: #999;
+}
+
+#trace-inspector-empty svg {
+  width: 28px;
+  height: 28px;
+
+  margin-bottom: 4px;
+
+  color: #777;
+}
+
+#trace-inspector-empty h4 {
+  margin: 0;
+
+  color: #bbb;
+
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+#trace-inspector-empty p {
+  margin: 0;
+
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+/* Accessibility */
+
+#trace-inspector-toggle:focus-visible,
+#trace-inspector-close:focus-visible {
+  outline: 2px solid #aaa;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #trace-inspector,
+  #trace-inspector-toggle,
+  #trace-inspector-close {
+    transition: none;
+  }
+}

@@ -299,6 +299,18 @@
               </button>
             </div>
 
+            <button
+              id="trace-inspector-toggle"
+              type="button"
+              title="Toggle execution inspector"
+              aria-label="Toggle execution inspector"
+              aria-expanded="false"
+              aria-controls="trace-inspector"
+            >
+              <i data-lucide="panel-right"></i>
+              <span>Inspector</span>
+            </button>
+
             <div
               id="trace-sequence-status"
               role="status"
@@ -310,6 +322,41 @@
             <div id="trace-sequence-canvas">
               <p id="trace-sequence-empty">No sequence data available.</p>
             </div>
+
+            <aside
+              id="trace-inspector"
+              aria-labelledby="trace-inspector-title"
+              aria-hidden="true"
+              inert
+            >
+              <div id="trace-inspector-inner">
+                <header id="trace-inspector-header">
+                  <h3 id="trace-inspector-title">Execution details</h3>
+
+                  <button
+                    id="trace-inspector-close"
+                    type="button"
+                    title="Close inspector"
+                    aria-label="Close inspector"
+                  >
+                    <i data-lucide="x"></i>
+                  </button>
+                </header>
+
+                <div id="trace-inspector-content">
+                  <div id="trace-inspector-empty">
+                    <i data-lucide="mouse-pointer-click"></i>
+
+                    <h4>No execution selected</h4>
+
+                    <p>
+                      Select an activation or message arrow to inspect its
+                      execution details.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </aside>
           </div>
         </section>
 
