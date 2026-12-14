@@ -1038,6 +1038,9 @@ function getHighlightMatches(sequence) {
 
   if (activeHighlight.type === "status") {
     const includedSpanIds = getIncludedSpanIds(sequence);
+    const spansById = new Map(
+      sequence.spans.map((span) => [span.spanId, span]),
+    );
 
     for (const participant of sequence.participants) {
       if (participant.type !== "agent" || !expandedAgents.has(participant.id)) {
@@ -1050,7 +1053,7 @@ function getHighlightMatches(sequence) {
             continue;
           }
 
-          const span = sequence.spans.find((item) => item.spanId === spanId);
+          const span = spansById.get(spanId);
 
           if (span?.status === activeHighlight.id) {
             spanIds.add(spanId);
@@ -1648,7 +1651,11 @@ function reconcileParticipantMotion(
       continue;
     }
 
-    if (motion.exiting && motion.targetX === parentLayout.x) {
+    if (
+      motion.exiting &&
+      !motion.filteredExit &&
+      motion.targetX === parentLayout.x
+    ) {
       continue;
     }
 
@@ -2075,10 +2082,14 @@ function bindHighlightEvents(element, type, id) {
   highlightListeners.add(element);
 
   element.addEventListener("pointerenter", () => {
+    if (filterPreview) return;
+
     setSequenceHighlight(type, id);
   });
 
   element.addEventListener("pointerleave", () => {
+    if (filterPreview) return;
+
     if (activeHighlight?.type === type && activeHighlight?.id === id) {
       clearSequenceHighlight();
     }
@@ -2135,7 +2146,7 @@ function bindSequenceHighlighting() {
   }
 }
 
-function setFilterDropdownOpen(open) {
+function setFilterDropdownOpen(open, refresh = true) {
   if (!filterContainer || !filterMenu || !filterToggle) {
     return;
   }
@@ -2157,7 +2168,7 @@ function setFilterDropdownOpen(open) {
   filterMenu.inert = !open;
 
   if (!open) {
-    clearFilterPreview();
+    clearFilterPreview(null, null, refresh);
   }
 }
 
@@ -2275,7 +2286,7 @@ function previewFilterStatus(status) {
   previewFilter("status", status);
 }
 
-function clearFilterPreview(type = null, id = null) {
+function clearFilterPreview(type = null, id = null, refresh = true) {
   if (!filterPreview) return;
 
   if (type !== null && filterPreview.type !== type) {
@@ -2299,7 +2310,7 @@ function clearFilterPreview(type = null, id = null) {
     clearSequenceHighlight();
   }
 
-  if (layoutChanged) {
+  if (layoutChanged && refresh) {
     refreshFilteredSequence();
   }
 }
@@ -2486,7 +2497,7 @@ function reconcileFilterOptions(sequence) {
     : null;
 
   if (sequenceKey !== filterSequenceKey) {
-    setFilterDropdownOpen(false);
+    setFilterDropdownOpen(false, false);
 
     filterSequenceKey = sequenceKey;
 
@@ -2506,7 +2517,7 @@ function reconcileFilterOptions(sequence) {
   for (const [id, option] of filterOptions) {
     if (activeIds.has(id)) continue;
 
-    clearFilterPreview("participant", id);
+    clearFilterPreview("participant", id, false);
 
     option.row.remove();
 
