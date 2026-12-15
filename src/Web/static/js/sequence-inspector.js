@@ -849,6 +849,236 @@ function renderModelThinking(metadata) {
   return section;
 }
 
+// ============================================================
+// Structured payload rendering
+// ============================================================
+
+function createHighlightedJSON(value) {
+  const code = document.createElement("code");
+
+  const json = JSON.stringify(value, null, 2);
+
+  if (json === undefined) {
+    code.textContent = "Unavailable";
+    return code;
+  }
+
+  const pattern =
+    /"(?:\\.|[^"\\])*"\s*:|"(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b/g;
+
+  let previousIndex = 0;
+
+  for (const match of json.matchAll(pattern)) {
+    const token = match[0];
+    const index = match.index;
+
+    if (index > previousIndex) {
+      code.appendChild(
+        document.createTextNode(json.slice(previousIndex, index)),
+      );
+    }
+
+    const span = document.createElement("span");
+
+    if (token.startsWith('"')) {
+      span.className = token.endsWith(":")
+        ? "trace-json-key"
+        : "trace-json-string";
+    } else if (token === "true" || token === "false") {
+      span.className = "trace-json-boolean";
+    } else if (token === "null") {
+      span.className = "trace-json-null";
+    } else {
+      span.className = "trace-json-number";
+    }
+
+    span.textContent = token;
+
+    code.appendChild(span);
+
+    previousIndex = index + token.length;
+  }
+
+  if (previousIndex < json.length) {
+    code.appendChild(document.createTextNode(json.slice(previousIndex)));
+  }
+
+  return code;
+}
+
+function createInspectorPayload(value) {
+  const container = document.createElement("div");
+
+  container.className = "trace-inspector-payload";
+
+  const box = document.createElement("pre");
+
+  box.className = "trace-payload-box trace-inspector-payload-box";
+
+  box.appendChild(createHighlightedJSON(value));
+
+  const toggle = document.createElement("button");
+
+  toggle.type = "button";
+
+  toggle.className = "trace-payload-more trace-inspector-payload-toggle";
+
+  toggle.textContent = "Show more";
+
+  toggle.setAttribute("aria-expanded", "false");
+
+  toggle.hidden = true;
+
+  let expanded = false;
+
+  toggle.addEventListener("click", () => {
+    expanded = !expanded;
+
+    box.classList.toggle("is-expanded", expanded);
+
+    toggle.textContent = expanded ? "Show less" : "Show more";
+
+    toggle.setAttribute("aria-expanded", String(expanded));
+  });
+
+  container.append(box, toggle);
+
+  requestAnimationFrame(() => {
+    if (!container.isConnected) return;
+
+    toggle.hidden = box.scrollHeight <= box.clientHeight + 1;
+  });
+
+  return container;
+}
+
+// ============================================================
+// Tool metadata rendering
+// ============================================================
+
+function renderToolArguments(metadata) {
+  const section = createInspectorSection("Tool arguments");
+
+  const args = metadata.tool.arguments;
+
+  if (args === null || args === undefined) {
+    section.appendChild(createInspectorNote("Tool arguments are unavailable."));
+
+    return section;
+  }
+
+  section.appendChild(createInspectorPayload(args));
+
+  return section;
+}
+
+function renderToolResult(metadata) {
+  const section = createInspectorSection("Tool result");
+
+  const result = metadata.tool.result;
+
+  if (result === null || result === undefined) {
+    const message =
+      metadata.execution.status === "running"
+        ? "Waiting for tool result."
+        : "No tool result recorded.";
+
+    section.appendChild(createInspectorNote(message));
+
+    return section;
+  }
+
+  section.appendChild(createInspectorPayload(result));
+
+  return section;
+}
+
+// ============================================================
+// Shared skill context rendering
+// ============================================================
+
+function renderInspectorSkillContext(metadata) {
+  const section = createInspectorSection("Skill context");
+
+  const context = metadata.skillContext;
+
+  if (context === null || context === undefined) {
+    section.appendChild(createInspectorNote("Skill context is unavailable."));
+
+    return section;
+  }
+
+  if (Array.isArray(context) && context.length === 0) {
+    section.appendChild(createInspectorNote("No active skills recorded."));
+
+    return section;
+  }
+
+  if (Array.isArray(context)) {
+    const summary = document.createElement("div");
+
+    summary.className = "trace-inspector-skill-summary";
+
+    summary.textContent = `${context.length} recorded skill ${
+      context.length === 1 ? "entry" : "entries"
+    }`;
+
+    section.appendChild(summary);
+  }
+
+  section.appendChild(createInspectorPayload(context));
+
+  return section;
+}
+
+// ============================================================
+// Raw execution event rendering
+// ============================================================
+
+function createInspectorRawEvent(label, event) {
+  const field = document.createElement("div");
+
+  field.className = "trace-inspector-raw-event";
+
+  const heading = document.createElement("strong");
+
+  heading.className = "trace-inspector-raw-event-label";
+
+  heading.textContent = label;
+
+  field.appendChild(heading);
+
+  if (event === null || event === undefined) {
+    field.appendChild(createInspectorNote("Event not recorded."));
+
+    return field;
+  }
+
+  field.appendChild(createInspectorPayload(event));
+
+  return field;
+}
+
+function renderInspectorRawEvents(metadata) {
+  const section = createInspectorSection("Raw events");
+
+  const { start, terminal, related } = metadata.rawEvents;
+
+  section.append(
+    createInspectorRawEvent("Start event", start),
+
+    createInspectorRawEvent("Terminal event", terminal),
+  );
+
+  if (related.length > 0) {
+    section.appendChild(
+      createInspectorRawEvent(`Related events (${related.length})`, related),
+    );
+  }
+
+  return section;
+}
+
 function renderInspectorSelection(span) {
   if (!inspectorContent) return;
 
@@ -874,9 +1104,18 @@ function renderInspectorSelection(span) {
     );
   }
 
+  if (metadata.tool) {
+    sections.push(renderToolArguments(metadata), renderToolResult(metadata));
+  }
+
+  if (metadata.model || metadata.tool || metadata.skillContext !== null) {
+    sections.push(renderInspectorSkillContext(metadata));
+  }
+
   sections.push(
     renderInspectorTiming(metadata),
     renderInspectorIdentity(metadata),
+    renderInspectorRawEvents(metadata),
   );
 
   inspectorContent.replaceChildren(...sections);
@@ -1037,7 +1276,11 @@ export function extractExecutionMetadata(span) {
 
     const context = contextEvents
       .map((event) => event.payload)
-      .filter((payload) => Array.isArray(payload?.skill_context))
+      .filter(
+        (payload) =>
+          payload?.skill_context !== null &&
+          payload?.skill_context !== undefined,
+      )
       .at(-1);
 
     metadata.skillContext = context?.skill_context ?? null;
