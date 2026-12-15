@@ -50,6 +50,344 @@ const TIMING_COLORS = [
 ];
 
 // ============================================================
+// Inspector tooltip definitions
+// ============================================================
+
+const INSPECTOR_TOOLTIPS = {
+  "Span duration":
+    "The elapsed time between the recorded start and end of an execution span. This may include work outside the reported model or tool execution time.",
+
+  "Tool elapsed time":
+    "The execution duration reported directly by the tool instrumentation.",
+
+  Iteration:
+    "The position of this model invocation within the agent's execution loop.",
+
+  "Context utilization":
+    "The percentage of the model's configured context window currently occupied. Higher utilization leaves less space for additional context.",
+
+  "Prompt tokens":
+    "The total number of input tokens supplied to this model iteration, including cached tokens.",
+
+  "Generated tokens":
+    "The number of output tokens generated during this model iteration.",
+
+  "Prompt processed":
+    "The number of input tokens processed during this iteration rather than reused from the prompt cache.",
+
+  "Cached tokens":
+    "Input tokens whose previously computed state was reused, reducing repeated prompt processing work.",
+
+  "Prompt cache hit rate":
+    "The percentage of prompt tokens reused from the cache. Calculated as cached tokens divided by total prompt tokens, multiplied by 100. Higher values generally reduce repeated prompt processing work.",
+
+  "Prompt processing speed":
+    "The recorded rate at which the model processes input tokens, measured in tokens per second.",
+
+  "Generation speed":
+    "The recorded rate at which the model generates output tokens, measured in tokens per second.",
+
+  "Model loading time":
+    "The time attributed to loading the model by the inference instrumentation. Zero is a valid recorded measurement.",
+
+  "Thinking time":
+    "The time attributed to thinking by the model inference instrumentation.",
+
+  "Generation time":
+    "The time attributed to generation by the model inference instrumentation.",
+
+  "Model total":
+    "The total execution time reported by the model statistics. This is distinct from span duration, which measures the complete recorded execution interval.",
+
+  "Span ID": "The unique identifier of an individual execution span.",
+
+  "Parent span ID":
+    "The identifier of the parent execution span containing this execution.",
+
+  "Agent ID": "The identifier of the agent responsible for this execution.",
+
+  "Agent invocation ID":
+    "The unique identifier of a particular invocation of an agent.",
+
+  "Job ID": "The identifier of the execution job containing this span.",
+
+  "Conversation ID":
+    "The identifier of the conversation associated with this execution.",
+
+  "Assistant message ID":
+    "The identifier of the assistant response associated with this execution.",
+
+  "Tool call ID": "The identifier associated with an individual tool call.",
+
+  "Skill context":
+    "The skill metadata associated with the selected execution. An empty collection means no active skills were recorded.",
+
+  "Raw events":
+    "The original persisted execution events before metadata extraction and formatting.",
+};
+
+const INSPECTOR_TOOLTIP_DELAY = 150;
+
+let inspectorTooltip = null;
+let inspectorTooltipAnchor = null;
+let inspectorTooltipTimer = null;
+let inspectorTooltipInitialized = false;
+
+// ============================================================
+// Shared inspector tooltip controller
+// ============================================================
+
+function initializeInspectorTooltip() {
+  if (inspectorTooltipInitialized) return;
+
+  inspectorTooltipInitialized = true;
+
+  inspectorTooltip = document.createElement("div");
+
+  inspectorTooltip.id = "trace-inspector-tooltip";
+
+  inspectorTooltip.setAttribute("role", "tooltip");
+
+  inspectorTooltip.setAttribute("aria-hidden", "true");
+
+  document.body.appendChild(inspectorTooltip);
+
+  document.addEventListener("scroll", hideInspectorTooltip, true);
+
+  window.addEventListener("resize", hideInspectorTooltip);
+
+  window.addEventListener("blur", hideInspectorTooltip);
+
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (
+        inspectorTooltipAnchor &&
+        !inspectorTooltipAnchor.contains(event.target) &&
+        !inspectorTooltip.contains(event.target)
+      ) {
+        hideInspectorTooltip();
+      }
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape" && inspectorTooltipAnchor) {
+        event.preventDefault();
+
+        event.stopImmediatePropagation();
+
+        hideInspectorTooltip();
+      }
+    },
+    true,
+  );
+}
+
+function positionInspectorTooltip(anchor) {
+  if (!inspectorTooltip || !anchor?.isConnected) {
+    return;
+  }
+
+  const margin = 10;
+  const gap = 9;
+
+  const rect = anchor.getBoundingClientRect();
+
+  const width = inspectorTooltip.offsetWidth;
+  const height = inspectorTooltip.offsetHeight;
+
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+
+  let left = rect.left + rect.width / 2 - width / 2;
+
+  left = Math.max(margin, Math.min(left, viewportWidth - width - margin));
+
+  const above = rect.top - height - gap;
+
+  const below = rect.bottom + gap;
+
+  let top;
+
+  if (above >= margin) {
+    top = above;
+
+    inspectorTooltip.dataset.placement = "above";
+  } else {
+    top = below;
+
+    inspectorTooltip.dataset.placement = "below";
+  }
+
+  top = Math.max(margin, Math.min(top, viewportHeight - height - margin));
+
+  inspectorTooltip.style.left = `${left}px`;
+
+  inspectorTooltip.style.top = `${top}px`;
+}
+
+function hideInspectorTooltip() {
+  clearTimeout(inspectorTooltipTimer);
+
+  inspectorTooltipTimer = null;
+
+  if (inspectorTooltipAnchor) {
+    inspectorTooltipAnchor.removeAttribute("aria-describedby");
+  }
+
+  inspectorTooltipAnchor = null;
+
+  if (!inspectorTooltip) return;
+
+  inspectorTooltip.classList.remove("is-visible");
+
+  inspectorTooltip.setAttribute("aria-hidden", "true");
+}
+
+function showInspectorTooltip(
+  anchor,
+  title,
+  description,
+  delay = INSPECTOR_TOOLTIP_DELAY,
+) {
+  initializeInspectorTooltip();
+
+  if (inspectorTooltipAnchor === anchor) {
+    return;
+  }
+
+  hideInspectorTooltip();
+
+  inspectorTooltipAnchor = anchor;
+
+  inspectorTooltipTimer = setTimeout(() => {
+    inspectorTooltipTimer = null;
+
+    if (
+      inspectorTooltipAnchor !== anchor ||
+      !anchor.isConnected ||
+      !inspectorOpen ||
+      anchor.closest("[inert]")
+    ) {
+      hideInspectorTooltip();
+
+      return;
+    }
+
+    const heading = document.createElement("strong");
+
+    heading.className = "trace-inspector-tooltip-title";
+
+    heading.textContent = title;
+
+    const content = document.createElement("div");
+
+    content.className = "trace-inspector-tooltip-description";
+
+    content.textContent = description;
+
+    inspectorTooltip.replaceChildren(heading, content);
+
+    positionInspectorTooltip(anchor);
+
+    anchor.setAttribute("aria-describedby", inspectorTooltip.id);
+
+    inspectorTooltip.setAttribute("aria-hidden", "false");
+
+    inspectorTooltip.classList.add("is-visible");
+  }, delay);
+}
+
+const INSPECTOR_INFO_ICON = `
+  <svg
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.2"
+    stroke-linecap="round"
+    aria-hidden="true"
+  >
+    <circle cx="8" cy="8" r="6.3"/>
+    <path d="M8 7V11"/>
+    <circle
+      cx="8"
+      cy="4.8"
+      r="0.5"
+      fill="currentColor"
+    />
+  </svg>
+`;
+
+function createInspectorInfoButton(key) {
+  const description = INSPECTOR_TOOLTIPS[key];
+
+  if (!description) return null;
+
+  const button = document.createElement("button");
+
+  button.type = "button";
+
+  button.className = "trace-inspector-info";
+
+  button.innerHTML = INSPECTOR_INFO_ICON;
+
+  button.setAttribute("aria-label", `About ${key}`);
+
+  button.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "touch") return;
+
+    showInspectorTooltip(button, key, description);
+  });
+
+  button.addEventListener("pointerleave", () => {
+    if (
+      inspectorTooltipAnchor === button &&
+      document.activeElement !== button
+    ) {
+      hideInspectorTooltip();
+    }
+  });
+
+  button.addEventListener("focus", () => {
+    if (button.matches(":focus-visible")) {
+      showInspectorTooltip(button, key, description);
+    }
+  });
+
+  button.addEventListener("blur", () => {
+    if (inspectorTooltipAnchor === button) {
+      hideInspectorTooltip();
+    }
+  });
+
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+
+    if (inspectorTooltipAnchor === button) {
+      hideInspectorTooltip();
+    } else {
+      showInspectorTooltip(button, key, description, 0);
+    }
+  });
+
+  return button;
+}
+
+function appendInspectorInfo(element, tooltipKey) {
+  const button = createInspectorInfoButton(tooltipKey);
+
+  if (!button) return;
+
+  element.classList.add("trace-inspector-label-with-info");
+
+  element.appendChild(button);
+}
+
+// ============================================================
 // Inspector state
 // ============================================================
 
@@ -138,6 +476,7 @@ export function selectInspectorSpan(span) {
 }
 
 export function clearInspectorSelection() {
+  hideInspectorTooltip();
   const hadSelection = selectedSpanId !== null;
 
   selectedSpanId = null;
@@ -402,6 +741,7 @@ function createInspectorField(label, value, { copyValue = value } = {}) {
   const title = document.createElement("strong");
 
   title.textContent = label;
+  appendInspectorInfo(title, label);
 
   heading.appendChild(title);
 
@@ -450,6 +790,7 @@ function setInspectorSectionOpen(section, open) {
   if (!toggle || !body) return;
 
   open = Boolean(open);
+  hideInspectorTooltip();
 
   if (!open && body.contains(document.activeElement)) {
     toggle.focus({
@@ -526,6 +867,14 @@ function makeInspectorSectionCollapsible(section) {
 
   heading.replaceChildren(toggle);
 
+  const info = createInspectorInfoButton(title);
+
+  if (info) {
+    heading.classList.add("trace-inspector-section-title-with-info");
+
+    heading.appendChild(info);
+  }
+
   section.replaceChildren(heading, body);
 
   toggle.addEventListener("click", () => {
@@ -579,7 +928,7 @@ function createInspectorGrid(...fields) {
   return grid;
 }
 
-function createInspectorMetric(label, value) {
+function createInspectorMetric(label, value, { tooltipKey = label } = {}) {
   const metric = document.createElement("div");
 
   metric.className = "trace-inspector-metric";
@@ -589,6 +938,8 @@ function createInspectorMetric(label, value) {
   heading.className = "trace-inspector-metric-label";
 
   heading.textContent = label;
+
+  appendInspectorInfo(heading, tooltipKey);
 
   const content = document.createElement("div");
 
@@ -734,6 +1085,9 @@ function createInspectorLegend(segments, formatter) {
     label.className = "trace-inspector-legend-label";
 
     label.textContent = segment.label;
+    if (segment.tooltipKey) {
+      appendInspectorInfo(label, segment.tooltipKey);
+    }
 
     const value = document.createElement("span");
 
@@ -941,6 +1295,8 @@ function renderModelContext(metadata) {
     length,
   )}`;
 
+  appendInspectorInfo(counts, "Context utilization");
+
   summary.append(percentage, counts);
 
   section.append(
@@ -1017,6 +1373,8 @@ function renderModelTokens(metadata) {
 
   label.textContent = "Prompt cache hit rate";
 
+  appendInspectorInfo(label, "Prompt cache hit rate");
+
   const value = document.createElement("div");
 
   value.className = "trace-inspector-cache-percentage";
@@ -1079,11 +1437,17 @@ function renderModelSpeed(metadata) {
       createInspectorMetric(
         "Prompt processing",
         formatInspectorSpeed(speed.prompt),
+        {
+          tooltipKey: "Prompt processing speed",
+        },
       ),
 
       createInspectorMetric(
         "Generation",
         formatInspectorSpeed(speed.generation),
+        {
+          tooltipKey: "Generation speed",
+        },
       ),
     ),
   );
@@ -1110,6 +1474,12 @@ function renderModelTiming(metadata) {
     generation: "Generation",
   };
 
+  const tooltipKeys = {
+    load: "Model loading time",
+    thinking: "Thinking time",
+    generation: "Generation time",
+  };
+
   const knownKeys = ["load", "thinking", "generation"];
 
   const additionalKeys = Object.keys(timing).filter(
@@ -1124,6 +1494,8 @@ function renderModelTiming(metadata) {
     value: timing[key] ?? null,
 
     color: TIMING_COLORS[index % TIMING_COLORS.length],
+
+    tooltipKey: tooltipKeys[key] ?? null,
   }));
 
   const chartSegments = segments.filter(
@@ -1157,6 +1529,7 @@ function renderModelTiming(metadata) {
   const label = document.createElement("strong");
 
   label.textContent = "Model total";
+  appendInspectorInfo(label, "Model total");
 
   const value = document.createElement("span");
 
@@ -1487,6 +1860,7 @@ function renderInspectorRawEvents(metadata) {
 
 function renderInspectorSelection(span) {
   if (!inspectorContent) return;
+  hideInspectorTooltip();
 
   const metadata = extractExecutionMetadata(span);
 
@@ -1547,6 +1921,7 @@ export function initializeSequenceInspector(onSelectionChange = null) {
   }
 
   initialized = true;
+  initializeInspectorTooltip();
 
   inspectorToggle.addEventListener("click", toggleSequenceInspector);
 

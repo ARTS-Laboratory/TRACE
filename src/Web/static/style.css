@@ -4571,3 +4571,175 @@ body.trace-open #trace-panel.trace-resizing {
     transition: none;
   }
 }
+
+/* =========================================
+   TRACE — Inspector Explanatory Tooltips
+   Phase 5C.8.6.2
+   ========================================= */
+
+:root {
+  --trace-tooltip-duration: 90ms;
+  --trace-tooltip-width: 260px;
+}
+
+/* Information icon */
+
+.trace-inspector-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 15px;
+  height: 15px;
+
+  flex-shrink: 0;
+
+  padding: 1px;
+
+  border: none;
+  border-radius: 3px;
+
+  background: transparent;
+  color: #999;
+
+  cursor: help;
+
+  transition:
+    color var(--trace-tooltip-duration) ease,
+    background-color var(--trace-tooltip-duration) ease;
+}
+
+.trace-inspector-info svg {
+  width: 13px;
+  height: 13px;
+
+  pointer-events: none;
+}
+
+.trace-inspector-info:hover,
+.trace-inspector-info:focus-visible {
+  color: #ececec;
+}
+
+.trace-inspector-info:focus-visible {
+  outline: 1px solid #aaa;
+  outline-offset: 2px;
+}
+
+/* Labels containing information icons */
+
+.trace-inspector-label-with-info {
+  display: flex;
+  align-items: center;
+
+  flex-wrap: wrap;
+
+  gap: 4px;
+
+  min-width: 0;
+}
+
+/* Section heading information icons */
+
+.trace-inspector-section-title-with-info {
+  display: flex;
+  align-items: center;
+
+  gap: 4px;
+
+  padding-right: 14px;
+}
+
+.trace-inspector-section-title-with-info > .trace-inspector-section-toggle {
+  flex: 1;
+
+  min-width: 0;
+}
+
+.trace-inspector-section-title-with-info > .trace-inspector-info {
+  margin-left: 2px;
+}
+
+/* Shared floating tooltip */
+
+#trace-inspector-tooltip {
+  position: fixed;
+
+  top: 0;
+  left: 0;
+
+  z-index: 1100;
+
+  width: max-content;
+
+  max-width: min(var(--trace-tooltip-width), calc(100vw - 20px));
+
+  padding: 11px 12px;
+
+  border: 1px solid #555;
+  border-radius: 7px;
+
+  background: #202020;
+  color: #ccc;
+
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.4);
+
+  font-size: 0.72rem;
+  line-height: 1.6;
+
+  overflow-wrap: anywhere;
+
+  opacity: 0;
+  visibility: hidden;
+
+  pointer-events: none;
+
+  transform: translateY(3px);
+
+  transition:
+    opacity var(--trace-tooltip-duration) ease,
+    transform var(--trace-tooltip-duration) ease,
+    visibility 0s linear var(--trace-tooltip-duration);
+}
+
+#trace-inspector-tooltip[data-placement="below"] {
+  transform: translateY(-3px);
+}
+
+#trace-inspector-tooltip.is-visible {
+  opacity: 1;
+  visibility: visible;
+
+  transform: translateY(0);
+
+  transition-delay: 0s;
+}
+
+/* Tooltip content */
+
+.trace-inspector-tooltip-title {
+  display: block;
+
+  margin-bottom: 5px;
+
+  color: #ececec;
+
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.trace-inspector-tooltip-description {
+  color: #bbb;
+
+  font-size: 0.72rem;
+  line-height: 1.6;
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  #trace-inspector-tooltip,
+  .trace-inspector-info {
+    transition: none;
+  }
+}
