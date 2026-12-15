@@ -13,6 +13,21 @@ let initialized = false;
 
 let selectedSpanId = null;
 let selectionChangeHandler = null;
+const CONTEXT_COLOR = "var(--color-accent5)";
+
+const CACHE_COLORS = {
+  cached: "var(--color-accent4)",
+  uncached: "var(--color-accent2)",
+};
+
+const TIMING_COLORS = [
+  "var(--color-accent1)",
+  "var(--color-accent2)",
+  "var(--color-accent3)",
+  "var(--color-accent4)",
+  "var(--color-accent5)",
+  "var(--color-accent6)",
+];
 
 // ============================================================
 // Inspector state
@@ -209,6 +224,154 @@ function createInspectorMetric(label, value) {
   return metric;
 }
 
+function formatInspectorPercentage(value) {
+  return Number.isFinite(value) ? `${formatInspectorNumber(value, 2)}%` : "—";
+}
+
+function formatInspectorSpeed(value) {
+  return Number.isFinite(value) && value >= 0
+    ? `${formatInspectorNumber(value, 2)} tok/s`
+    : "—";
+}
+
+function createInspectorNote(text) {
+  const note = document.createElement("div");
+
+  note.className = "trace-inspector-note";
+
+  note.textContent = text;
+
+  return note;
+}
+
+function createInspectorProgressBar(percentage, color, label) {
+  const bar = document.createElement("div");
+
+  bar.className = "trace-inspector-chart-bar";
+
+  const valid =
+    Number.isFinite(percentage) && percentage >= 0 && percentage <= 100;
+
+  if (!valid) {
+    bar.dataset.available = "false";
+
+    bar.setAttribute("aria-label", `${label}: unavailable`);
+
+    return bar;
+  }
+
+  bar.setAttribute("role", "progressbar");
+
+  bar.setAttribute("aria-label", label);
+
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+
+  bar.setAttribute("aria-valuenow", String(percentage));
+
+  const fill = document.createElement("div");
+
+  fill.className = "trace-inspector-chart-segment";
+
+  fill.style.width = `${percentage}%`;
+
+  fill.style.backgroundColor = color;
+
+  bar.appendChild(fill);
+
+  return bar;
+}
+
+function createInspectorStackedBar(segments, label) {
+  const bar = document.createElement("div");
+
+  bar.className = "trace-inspector-chart-bar";
+
+  bar.setAttribute("role", "img");
+
+  const valid = segments.every(
+    (segment) => Number.isFinite(segment.value) && segment.value >= 0,
+  );
+
+  const total = valid
+    ? segments.reduce((sum, segment) => sum + segment.value, 0)
+    : null;
+
+  if (!Number.isFinite(total) || total <= 0) {
+    bar.dataset.available = "false";
+
+    bar.setAttribute(
+      "aria-label",
+      `${label}: no proportional breakdown available`,
+    );
+
+    return bar;
+  }
+
+  const description = segments.map(
+    (segment) =>
+      `${segment.label}: ${formatInspectorPercentage(
+        (segment.value / total) * 100,
+      )}`,
+  );
+
+  bar.setAttribute("aria-label", `${label}. ${description.join(", ")}`);
+
+  for (const segment of segments) {
+    if (segment.value === 0) {
+      continue;
+    }
+
+    const fill = document.createElement("div");
+
+    fill.className = "trace-inspector-chart-segment";
+
+    fill.style.width = `${(segment.value / total) * 100}%`;
+
+    fill.style.backgroundColor = segment.color;
+
+    bar.appendChild(fill);
+  }
+
+  return bar;
+}
+
+function createInspectorLegend(segments, formatter) {
+  const legend = document.createElement("div");
+
+  legend.className = "trace-inspector-legend";
+
+  for (const segment of segments) {
+    const row = document.createElement("div");
+
+    row.className = "trace-inspector-legend-row";
+
+    const swatch = document.createElement("span");
+
+    swatch.className = "trace-inspector-legend-swatch";
+
+    swatch.style.backgroundColor = segment.color;
+
+    const label = document.createElement("span");
+
+    label.className = "trace-inspector-legend-label";
+
+    label.textContent = segment.label;
+
+    const value = document.createElement("span");
+
+    value.className = "trace-inspector-legend-value";
+
+    value.textContent = formatter(segment.value);
+
+    row.append(swatch, label, value);
+
+    legend.appendChild(row);
+  }
+
+  return legend;
+}
+
 function renderInspectorHeader(metadata) {
   const { execution, model, tool, identity } = metadata;
 
@@ -356,6 +519,336 @@ function renderInspectorIdentity(metadata) {
   return section;
 }
 
+// ============================================================
+// Model statistics rendering
+// ============================================================
+
+function renderModelContext(metadata) {
+  const context = metadata.model.context;
+
+  const section = createInspectorSection("Context usage");
+
+  if (!context) {
+    section.appendChild(
+      createInspectorNote("Context statistics are unavailable."),
+    );
+
+    return section;
+  }
+
+  const used = context.context_used;
+  const length = context.context_length;
+  const usage = context.context_usage;
+
+  const summary = document.createElement("div");
+
+  summary.className = "trace-inspector-chart-summary";
+
+  const percentage = document.createElement("div");
+
+  percentage.className = "trace-inspector-chart-percentage";
+
+  percentage.textContent = formatInspectorPercentage(usage);
+
+  const counts = document.createElement("div");
+
+  counts.className = "trace-inspector-chart-counts";
+
+  counts.textContent = `${formatInspectorNumber(used)} / ${formatInspectorNumber(
+    length,
+  )}`;
+
+  summary.append(percentage, counts);
+
+  section.append(
+    summary,
+
+    createInspectorProgressBar(usage, CONTEXT_COLOR, "Context utilization"),
+  );
+
+  if (
+    Number.isFinite(used) &&
+    Number.isFinite(length) &&
+    used >= 0 &&
+    length > 0 &&
+    used <= length
+  ) {
+    section.appendChild(
+      createInspectorNote(
+        `${formatInspectorNumber(length - used)} tokens remaining`,
+      ),
+    );
+  }
+
+  return section;
+}
+
+function renderModelTokens(metadata) {
+  const { tokens, cacheHitRate } = metadata.model;
+
+  const section = createInspectorSection("Token statistics");
+
+  if (!tokens) {
+    section.appendChild(
+      createInspectorNote("Token statistics are unavailable."),
+    );
+
+    return section;
+  }
+
+  section.appendChild(
+    createInspectorGrid(
+      createInspectorMetric(
+        "Prompt tokens",
+        formatInspectorNumber(tokens.prompt),
+      ),
+
+      createInspectorMetric(
+        "Generated tokens",
+        formatInspectorNumber(tokens.generated),
+      ),
+
+      createInspectorMetric(
+        "Prompt processed",
+        formatInspectorNumber(tokens.prompt_processed),
+      ),
+
+      createInspectorMetric(
+        "Cached tokens",
+        formatInspectorNumber(tokens.cached),
+      ),
+    ),
+  );
+
+  const cache = document.createElement("div");
+
+  cache.className = "trace-inspector-chart-group";
+
+  const summary = document.createElement("div");
+
+  summary.className = "trace-inspector-chart-summary";
+
+  const label = document.createElement("div");
+
+  label.className = "trace-inspector-chart-label";
+
+  label.textContent = "Prompt cache hit rate";
+
+  const value = document.createElement("div");
+
+  value.className = "trace-inspector-cache-percentage";
+
+  value.textContent = formatInspectorPercentage(cacheHitRate);
+
+  summary.append(label, value);
+
+  cache.appendChild(summary);
+
+  if (
+    Number.isFinite(cacheHitRate) &&
+    cacheHitRate >= 0 &&
+    cacheHitRate <= 100
+  ) {
+    const segments = [
+      {
+        label: "Cached",
+        value: tokens.cached,
+        color: CACHE_COLORS.cached,
+      },
+      {
+        label: "Uncached",
+        value: tokens.prompt - tokens.cached,
+        color: CACHE_COLORS.uncached,
+      },
+    ];
+
+    cache.append(
+      createInspectorStackedBar(segments, "Prompt cache breakdown"),
+
+      createInspectorLegend(segments, formatInspectorNumber),
+    );
+  } else {
+    cache.appendChild(
+      createInspectorNote("Prompt cache statistics are unavailable."),
+    );
+  }
+
+  section.appendChild(cache);
+
+  return section;
+}
+
+function renderModelSpeed(metadata) {
+  const speed = metadata.model.speed;
+
+  const section = createInspectorSection("Inference speed");
+
+  if (!speed) {
+    section.appendChild(
+      createInspectorNote("Inference speed statistics are unavailable."),
+    );
+
+    return section;
+  }
+
+  section.appendChild(
+    createInspectorGrid(
+      createInspectorMetric(
+        "Prompt processing",
+        formatInspectorSpeed(speed.prompt),
+      ),
+
+      createInspectorMetric(
+        "Generation",
+        formatInspectorSpeed(speed.generation),
+      ),
+    ),
+  );
+
+  return section;
+}
+
+function renderModelTiming(metadata) {
+  const timing = metadata.model.timing;
+
+  const section = createInspectorSection("Model timing");
+
+  if (!timing) {
+    section.appendChild(
+      createInspectorNote("Model timing statistics are unavailable."),
+    );
+
+    return section;
+  }
+
+  const labels = {
+    load: "Loading",
+    thinking: "Thinking",
+    generation: "Generation",
+  };
+
+  const knownKeys = ["load", "thinking", "generation"];
+
+  const additionalKeys = Object.keys(timing).filter(
+    (key) => key !== "model_total" && !knownKeys.includes(key),
+  );
+
+  const keys = [...knownKeys, ...additionalKeys];
+
+  const segments = keys.map((key, index) => ({
+    label: labels[key] ?? key.replaceAll("_", " "),
+
+    value: timing[key] ?? null,
+
+    color: TIMING_COLORS[index % TIMING_COLORS.length],
+  }));
+
+  const chartSegments = segments.filter(
+    (segment) => Number.isFinite(segment.value) && segment.value >= 0,
+  );
+
+  const componentTotal = chartSegments.reduce(
+    (sum, segment) => sum + segment.value,
+    0,
+  );
+
+  if (componentTotal > 0) {
+    section.appendChild(
+      createInspectorStackedBar(
+        chartSegments,
+        "Recorded model timing components",
+      ),
+    );
+  } else {
+    section.appendChild(
+      createInspectorNote("No proportional timing breakdown available."),
+    );
+  }
+
+  section.appendChild(createInspectorLegend(segments, formatInspectorDuration));
+
+  const total = document.createElement("div");
+
+  total.className = "trace-inspector-timing-total";
+
+  const label = document.createElement("strong");
+
+  label.textContent = "Model total";
+
+  const value = document.createElement("span");
+
+  value.textContent = formatInspectorDuration(timing.model_total);
+
+  total.append(label, value);
+
+  section.appendChild(total);
+
+  if (chartSegments.length !== segments.length) {
+    section.appendChild(
+      createInspectorNote("Some timing components are unavailable."),
+    );
+  }
+
+  if (
+    Number.isFinite(timing.model_total) &&
+    Math.abs(componentTotal - timing.model_total) > 0.001
+  ) {
+    section.appendChild(
+      createInspectorNote(
+        "The recorded components differ from the reported model total.",
+      ),
+    );
+  }
+
+  return section;
+}
+
+function renderModelThinking(metadata) {
+  const blocks = metadata.model.thinkingBlocks ?? [];
+
+  const section = createInspectorSection("Thinking blocks");
+
+  if (blocks.length === 0) {
+    section.appendChild(createInspectorNote("No thinking blocks recorded."));
+
+    return section;
+  }
+
+  const container = document.createElement("div");
+
+  container.className = "trace-inspector-thinking-blocks";
+
+  blocks.forEach((text, index) => {
+    const block = document.createElement("div");
+
+    block.className = "trace-inspector-thinking-block";
+
+    if (blocks.length > 1) {
+      const label = document.createElement("div");
+
+      label.className = "trace-inspector-thinking-label";
+
+      label.textContent = `Thinking block ${index + 1}`;
+
+      block.appendChild(label);
+    }
+
+    const content = document.createElement("div");
+
+    content.className = "trace-inspector-thinking-content";
+
+    content.textContent = text;
+
+    block.appendChild(content);
+
+    container.appendChild(block);
+  });
+
+  section.appendChild(container);
+
+  return section;
+}
+
 function renderInspectorSelection(span) {
   if (!inspectorContent) return;
 
@@ -369,13 +862,22 @@ function renderInspectorSelection(span) {
     return;
   }
 
-  const sections = [
-    renderInspectorHeader(metadata),
+  const sections = [renderInspectorHeader(metadata)];
 
+  if (metadata.model) {
+    sections.push(
+      renderModelContext(metadata),
+      renderModelTokens(metadata),
+      renderModelSpeed(metadata),
+      renderModelTiming(metadata),
+      renderModelThinking(metadata),
+    );
+  }
+
+  sections.push(
     renderInspectorTiming(metadata),
-
     renderInspectorIdentity(metadata),
-  ];
+  );
 
   inspectorContent.replaceChildren(...sections);
 
