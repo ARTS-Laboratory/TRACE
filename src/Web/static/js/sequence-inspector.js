@@ -833,13 +833,11 @@ function renderModelThinking(metadata) {
       block.appendChild(label);
     }
 
-    const content = document.createElement("div");
-
-    content.className = "trace-inspector-thinking-content";
-
-    content.textContent = text;
-
-    block.appendChild(content);
+    block.appendChild(
+      createInspectorPayload(text, {
+        plainText: true,
+      }),
+    );
 
     container.appendChild(block);
   });
@@ -906,7 +904,7 @@ function createHighlightedJSON(value) {
   return code;
 }
 
-function createInspectorPayload(value) {
+function createInspectorPayload(value, { plainText = false } = {}) {
   const container = document.createElement("div");
 
   container.className = "trace-inspector-payload";
@@ -915,7 +913,15 @@ function createInspectorPayload(value) {
 
   box.className = "trace-payload-box trace-inspector-payload-box";
 
-  box.appendChild(createHighlightedJSON(value));
+  if (plainText) {
+    const code = document.createElement("code");
+
+    code.textContent = String(value ?? "");
+
+    box.appendChild(code);
+  } else {
+    box.appendChild(createHighlightedJSON(value));
+  }
 
   const toggle = document.createElement("button");
 
@@ -939,8 +945,14 @@ function createInspectorPayload(value) {
     toggle.textContent = expanded ? "Show less" : "Show more";
 
     toggle.setAttribute("aria-expanded", String(expanded));
-  });
 
+    if (expanded) {
+      box.setAttribute("tabindex", "0");
+    } else {
+      box.scrollTop = 0;
+      box.removeAttribute("tabindex");
+    }
+  });
   container.append(box, toggle);
 
   requestAnimationFrame(() => {

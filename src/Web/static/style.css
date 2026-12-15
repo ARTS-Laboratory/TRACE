@@ -4198,6 +4198,7 @@ body.trace-open #trace-panel.trace-resizing {
 
 :root {
   --trace-inspector-payload-height: 240px;
+  --trace-inspector-payload-expanded-height: 420px;
 }
 
 /* Payload layout */
@@ -4224,9 +4225,10 @@ body.trace-open #trace-panel.trace-resizing {
 }
 
 .trace-inspector-payload-box.is-expanded {
-  max-height: none;
+  max-height: var(--trace-inspector-payload-expanded-height);
 
-  overflow: visible;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .trace-inspector-payload-box code {
@@ -4312,4 +4314,26 @@ body.trace-open #trace-panel.trace-resizing {
   .trace-inspector-payload-toggle {
     transition: none;
   }
+}
+
+.trace-inspector-payload-box {
+  scrollbar-width: thin;
+  scrollbar-color: #555 transparent;
+}
+
+.trace-inspector-payload-box:hover {
+  scrollbar-color: #707070 transparent;
+}
+
+.trace-inspector-payload-box::-webkit-scrollbar {
+  width: 6px;
+}
+
+.trace-inspector-payload-box::-webkit-scrollbar-thumb {
+  background: #555;
+  border-radius: 999px;
+}
+
+.trace-inspector-payload-box::-webkit-scrollbar-thumb:hover {
+  background: #707070;
 }
