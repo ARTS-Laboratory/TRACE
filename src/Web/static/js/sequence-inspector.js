@@ -13,6 +13,26 @@ let initialized = false;
 
 let selectedSpanId = null;
 let selectionChangeHandler = null;
+
+const DEFAULT_SECTION_STATES = {
+  "Context usage": true,
+  "Token statistics": true,
+  "Inference speed": true,
+  "Model timing": true,
+  "Thinking blocks": false,
+  "Tool arguments": true,
+  "Tool result": true,
+  "Skill context": false,
+  "Execution timing": false,
+  "Execution identity": false,
+  "Raw events": false,
+};
+
+const sectionPreferences = new Map();
+
+let inspectorResponseKey = null;
+let sectionIdCounter = 0;
+
 const CONTEXT_COLOR = "var(--color-accent5)";
 
 const CACHE_COLORS = {
@@ -83,11 +103,31 @@ export function toggleSequenceInspector() {
 // Execution selection
 // ============================================================
 
+function synchronizeSectionPreferences(span) {
+  const responseKey = JSON.stringify([
+    span.conversationId ?? null,
+    span.assistantMessageId ?? span.jobId ?? null,
+  ]);
+
+  if (responseKey !== inspectorResponseKey) {
+    sectionPreferences.clear();
+
+    inspectorResponseKey = responseKey;
+  }
+}
+
+function getSectionPreference(title) {
+  return (
+    sectionPreferences.get(title) ?? DEFAULT_SECTION_STATES[title] ?? false
+  );
+}
+
 export function selectInspectorSpan(span) {
   if (!span?.spanId || !inspectorContent) {
     return;
   }
 
+  synchronizeSectionPreferences(span);
   selectedSpanId = span.spanId;
 
   openSequenceInspector();
@@ -154,14 +194,220 @@ function formatInspectorTimestamp(value) {
   return value.replace("T", " ").replace(/(?:\+00:00|Z)$/, " UTC");
 }
 
-function createInspectorField(label, value) {
+// ============================================================
+// Inspector clipboard controls
+// ============================================================
+
+async function copyInspectorText(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+
+      return true;
+    } catch {
+      // Attempt the legacy fallback below.
+    }
+  }
+
+  const previousFocus = document.activeElement;
+
+  const selection = window.getSelection();
+
+  const ranges = [];
+
+  if (selection) {
+    for (let index = 0; index < selection.rangeCount; index++) {
+      ranges.push(selection.getRangeAt(index).cloneRange());
+    }
+  }
+
+  const textarea = document.createElement("textarea");
+
+  textarea.value = text;
+
+  textarea.setAttribute("readonly", "");
+
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  textarea.style.top = "0";
+  textarea.style.opacity = "0";
+
+  document.body.appendChild(textarea);
+
+  let copied = false;
+
+  try {
+    textarea.focus({
+      preventScroll: true,
+    });
+
+    textarea.select();
+
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  } finally {
+    textarea.remove();
+
+    previousFocus?.focus?.({
+      preventScroll: true,
+    });
+
+    if (selection) {
+      selection.removeAllRanges();
+
+      for (const range of ranges) {
+        selection.addRange(range);
+      }
+    }
+  }
+
+  return copied;
+}
+
+const INSPECTOR_COPY_ICON = `
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <rect
+      x="8"
+      y="8"
+      width="12"
+      height="12"
+      rx="2"
+    />
+    <path
+      d="M16 8V6a2 2 0 0 0-2-2H6
+         a2 2 0 0 0-2 2v8
+         a2 2 0 0 0 2 2h2"
+    />
+  </svg>
+`;
+
+const INSPECTOR_CHECK_ICON = `
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m5 12 4 4L19 6"/>
+  </svg>
+`;
+
+const INSPECTOR_COPY_ERROR_ICON = `
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    aria-hidden="true"
+  >
+    <path d="m6 6 12 12M18 6 6 18"/>
+  </svg>
+`;
+
+function createInspectorCopyButton(text, label = "Copy content") {
+  const button = document.createElement("button");
+
+  button.type = "button";
+
+  button.className = "trace-payload-copy trace-inspector-copy";
+
+  button.innerHTML = INSPECTOR_COPY_ICON;
+
+  button.setAttribute("aria-label", label);
+
+  const announcement = document.createElement("span");
+
+  announcement.className = "trace-inspector-copy-announcement";
+
+  announcement.setAttribute("role", "status");
+
+  announcement.setAttribute("aria-live", "polite");
+
+  let resetTimer = null;
+  let copying = false;
+
+  button.addEventListener("click", async (event) => {
+    event.stopPropagation();
+
+    if (copying) return;
+
+    copying = true;
+
+    clearTimeout(resetTimer);
+
+    announcement.textContent = "";
+
+    let copied = false;
+
+    try {
+      copied = await copyInspectorText(String(text));
+    } finally {
+      copying = false;
+    }
+
+    button.classList.toggle("trace-copy-success", copied);
+
+    button.classList.toggle("trace-copy-error", !copied);
+
+    button.innerHTML = copied
+      ? INSPECTOR_CHECK_ICON
+      : INSPECTOR_COPY_ERROR_ICON;
+
+    button.setAttribute("aria-label", copied ? "Copied" : "Copy failed");
+
+    announcement.textContent = copied ? "Copied to clipboard." : "Copy failed.";
+
+    resetTimer = setTimeout(() => {
+      button.classList.remove("trace-copy-success", "trace-copy-error");
+
+      button.innerHTML = INSPECTOR_COPY_ICON;
+
+      button.setAttribute("aria-label", label);
+
+      announcement.textContent = "";
+    }, 1500);
+  });
+
+  const wrapper = document.createElement("span");
+
+  wrapper.className = "trace-inspector-copy-wrapper";
+
+  wrapper.append(button, announcement);
+
+  return wrapper;
+}
+
+function createInspectorField(label, value, { copyValue = value } = {}) {
   const field = document.createElement("div");
 
   field.className = "trace-inspector-field";
 
-  const heading = document.createElement("strong");
+  const heading = document.createElement("div");
 
-  heading.textContent = label;
+  heading.className = "trace-inspector-field-heading";
+
+  const title = document.createElement("strong");
+
+  title.textContent = label;
+
+  heading.appendChild(title);
+
+  if (copyValue !== null && copyValue !== undefined && copyValue !== "—") {
+    heading.appendChild(createInspectorCopyButton(copyValue, `Copy ${label}`));
+  }
 
   const content = document.createElement("div");
 
@@ -190,6 +436,137 @@ function createInspectorSection(title = null) {
   }
 
   return section;
+}
+
+// ============================================================
+// Collapsible inspector sections
+// ============================================================
+
+function setInspectorSectionOpen(section, open) {
+  const toggle = section.querySelector(".trace-inspector-section-toggle");
+
+  const body = section.querySelector(".trace-inspector-section-body");
+
+  if (!toggle || !body) return;
+
+  open = Boolean(open);
+
+  if (!open && body.contains(document.activeElement)) {
+    toggle.focus({
+      preventScroll: true,
+    });
+  }
+
+  section.classList.toggle("is-open", open);
+
+  toggle.setAttribute("aria-expanded", String(open));
+
+  body.inert = !open;
+
+  body.setAttribute("aria-hidden", String(!open));
+
+  sectionPreferences.set(section.dataset.sectionTitle, open);
+}
+
+function makeInspectorSectionCollapsible(section) {
+  const heading = section.querySelector(".trace-inspector-section-title");
+
+  // Sections without headings remain non-collapsible.
+  if (!heading) return section;
+
+  const title = heading.textContent;
+
+  const contentNodes = [...section.childNodes].filter(
+    (node) => node !== heading,
+  );
+
+  section.classList.add("trace-inspector-collapsible");
+
+  section.dataset.sectionTitle = title;
+
+  const toggle = document.createElement("button");
+
+  toggle.type = "button";
+
+  toggle.className = "trace-inspector-section-toggle";
+
+  const label = document.createElement("span");
+
+  label.textContent = title;
+
+  const chevron = document.createElement("span");
+
+  chevron.className = "trace-inspector-section-chevron";
+
+  chevron.setAttribute("aria-hidden", "true");
+
+  toggle.append(label, chevron);
+
+  const body = document.createElement("div");
+
+  body.className = "trace-inspector-section-body";
+
+  body.id = `trace-inspector-section-${++sectionIdCounter}`;
+
+  toggle.setAttribute("aria-controls", body.id);
+
+  const inner = document.createElement("div");
+
+  inner.className = "trace-inspector-section-inner";
+
+  const content = document.createElement("div");
+
+  content.className = "trace-inspector-section-content";
+
+  content.append(...contentNodes);
+
+  inner.appendChild(content);
+
+  body.appendChild(inner);
+
+  heading.replaceChildren(toggle);
+
+  section.replaceChildren(heading, body);
+
+  toggle.addEventListener("click", () => {
+    setInspectorSectionOpen(section, !section.classList.contains("is-open"));
+  });
+
+  setInspectorSectionOpen(section, getSectionPreference(title));
+
+  return section;
+}
+
+function createInspectorSectionControls(sections) {
+  const toolbar = document.createElement("div");
+
+  toolbar.className = "trace-inspector-section-controls";
+
+  const expand = document.createElement("button");
+
+  expand.type = "button";
+  expand.textContent = "Expand all";
+
+  const collapse = document.createElement("button");
+
+  collapse.type = "button";
+  collapse.textContent = "Collapse all";
+
+  expand.addEventListener("click", () => {
+    for (const section of sections) {
+      setInspectorSectionOpen(section, true);
+    }
+  });
+
+  collapse.addEventListener("click", () => {
+    for (const section of sections) {
+      setInspectorSectionOpen(section, false);
+    }
+  });
+
+  toolbar.append(expand, collapse);
+
+  return toolbar;
 }
 
 function createInspectorGrid(...fields) {
@@ -474,11 +851,17 @@ function renderInspectorTiming(metadata) {
     createInspectorField(
       "Started at",
       formatInspectorTimestamp(execution.startedAt),
+      {
+        copyValue: execution.startedAt,
+      },
     ),
 
     createInspectorField(
       "Ended at",
       formatInspectorTimestamp(execution.endedAt),
+      {
+        copyValue: execution.endedAt,
+      },
     ),
   );
 
@@ -953,7 +1336,18 @@ function createInspectorPayload(value, { plainText = false } = {}) {
       box.removeAttribute("tabindex");
     }
   });
-  container.append(box, toggle);
+  const actions = document.createElement("div");
+
+  actions.className = "trace-inspector-payload-actions";
+
+  const copy = createInspectorCopyButton(
+    box.textContent,
+    "Copy complete payload",
+  );
+
+  actions.append(toggle, copy);
+
+  container.append(box, actions);
 
   requestAnimationFrame(() => {
     if (!container.isConnected) return;
@@ -1130,7 +1524,13 @@ function renderInspectorSelection(span) {
     renderInspectorRawEvents(metadata),
   );
 
-  inspectorContent.replaceChildren(...sections);
+  const [header, ...details] = sections;
+
+  const collapsibleSections = details.map(makeInspectorSectionCollapsible);
+
+  const controls = createInspectorSectionControls(collapsibleSections);
+
+  inspectorContent.replaceChildren(header, controls, ...collapsibleSections);
 
   inspectorContent.scrollTop = 0;
 }

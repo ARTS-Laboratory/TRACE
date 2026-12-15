@@ -4337,3 +4337,237 @@ body.trace-open #trace-panel.trace-resizing {
 .trace-inspector-payload-box::-webkit-scrollbar-thumb:hover {
   background: #707070;
 }
+
+/* =========================================
+   TRACE — Collapsible Inspector Sections
+   Phase 5C.8.6.1
+   ========================================= */
+
+:root {
+  --trace-inspector-section-duration: 120ms;
+  --trace-inspector-section-fade: 100ms;
+}
+
+/* Section layout */
+
+.trace-inspector-collapsible {
+  padding: 0;
+}
+
+.trace-inspector-collapsible > .trace-inspector-section-title {
+  margin: 0;
+}
+
+/* Section toggle */
+
+.trace-inspector-section-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 12px;
+
+  width: 100%;
+
+  padding: 15px 14px;
+
+  border: none;
+
+  background: transparent;
+  color: #aaa;
+
+  font: inherit;
+
+  text-align: left;
+  text-transform: inherit;
+  letter-spacing: inherit;
+
+  cursor: pointer;
+
+  transition:
+    background-color 100ms ease,
+    color 100ms ease;
+}
+
+.trace-inspector-section-toggle:hover {
+  background: #383838;
+  color: #ececec;
+}
+
+.trace-inspector-section-toggle:focus-visible {
+  outline: 2px solid #aaa;
+  outline-offset: -2px;
+}
+
+/* Rotating chevron */
+
+.trace-inspector-section-chevron {
+  width: 7px;
+  height: 7px;
+
+  margin-right: 3px;
+
+  flex-shrink: 0;
+
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+
+  transform: rotate(-45deg);
+
+  transition: transform 100ms ease;
+}
+
+.trace-inspector-collapsible.is-open
+  > .trace-inspector-section-title
+  .trace-inspector-section-chevron {
+  transform: rotate(45deg);
+}
+
+/* Animated content height */
+
+.trace-inspector-section-body {
+  display: grid;
+
+  grid-template-rows: 0fr;
+
+  opacity: 0;
+
+  transition:
+    grid-template-rows var(--trace-inspector-section-duration) ease,
+    opacity var(--trace-inspector-section-fade) ease;
+}
+
+.trace-inspector-collapsible.is-open > .trace-inspector-section-body {
+  grid-template-rows: 1fr;
+
+  opacity: 1;
+}
+
+.trace-inspector-section-inner {
+  min-height: 0;
+  min-width: 0;
+
+  overflow: hidden;
+}
+
+.trace-inspector-section-content {
+  min-width: 0;
+
+  padding: 0 14px 16px;
+}
+
+/* Expand all / Collapse all */
+
+.trace-inspector-section-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+
+  gap: 14px;
+
+  padding: 7px 14px;
+
+  border-bottom: 1px solid #444;
+}
+
+.trace-inspector-section-controls button {
+  padding: 4px 0;
+
+  border: none;
+
+  background: transparent;
+  color: #999;
+
+  font: inherit;
+  font-size: 0.72rem;
+
+  cursor: pointer;
+
+  transition: color 100ms ease;
+}
+
+.trace-inspector-section-controls button:hover {
+  color: #ececec;
+}
+
+.trace-inspector-section-controls button:focus-visible {
+  outline: 2px solid #aaa;
+  outline-offset: 2px;
+}
+
+/* =========================================
+   TRACE — Inspector Copy Controls
+   ========================================= */
+
+.trace-inspector-field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 8px;
+
+  min-width: 0;
+}
+
+.trace-inspector-payload-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+
+  gap: 8px;
+}
+
+.trace-inspector-copy-wrapper {
+  display: inline-flex;
+  align-items: center;
+
+  flex-shrink: 0;
+}
+
+.trace-inspector-copy {
+  width: 24px;
+  height: 24px;
+
+  opacity: 1;
+
+  transition:
+    color 100ms ease,
+    background-color 100ms ease;
+}
+
+.trace-inspector-copy svg {
+  width: 14px;
+  height: 14px;
+
+  pointer-events: none;
+}
+
+.trace-inspector-copy.trace-copy-error {
+  color: #e08080;
+}
+
+.trace-inspector-copy-announcement {
+  position: absolute;
+
+  width: 1px;
+  height: 1px;
+
+  padding: 0;
+  margin: -1px;
+
+  overflow: hidden;
+
+  clip-path: inset(50%);
+
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trace-inspector-section-toggle,
+  .trace-inspector-section-chevron,
+  .trace-inspector-section-body,
+  .trace-inspector-section-controls button,
+  .trace-inspector-copy {
+    transition: none;
+  }
+}
