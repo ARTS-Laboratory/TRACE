@@ -100,6 +100,45 @@ export function clearInspectorSelection() {
 // Basic execution overview
 // ============================================================
 
+function formatInspectorNumber(value, digits = 0) {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+
+  return value.toLocaleString("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+function formatInspectorDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return "—";
+  }
+
+  if (seconds === 0) {
+    return "0 ms";
+  }
+
+  if (seconds < 0.001) {
+    return `${formatInspectorNumber(seconds * 1_000_000, 2)} µs`;
+  }
+
+  if (seconds < 1) {
+    return `${formatInspectorNumber(seconds * 1000, 2)} ms`;
+  }
+
+  return `${formatInspectorNumber(seconds, 3)} s`;
+}
+
+function formatInspectorTimestamp(value) {
+  if (typeof value !== "string" || !value) {
+    return "—";
+  }
+
+  return value.replace("T", " ").replace(/(?:\+00:00|Z)$/, " UTC");
+}
+
 function createInspectorField(label, value) {
   const field = document.createElement("div");
 
@@ -120,64 +159,227 @@ function createInspectorField(label, value) {
   return field;
 }
 
-function renderInspectorSelection(span) {
-  if (!inspectorContent) return;
-
+function createInspectorSection(title = null) {
   const section = document.createElement("section");
 
   section.className = "trace-inspector-section";
 
-  const type = document.createElement("div");
+  if (title) {
+    const heading = document.createElement("h4");
 
-  type.className = "trace-inspector-type";
+    heading.className = "trace-inspector-section-title";
+
+    heading.textContent = title;
+
+    section.appendChild(heading);
+  }
+
+  return section;
+}
+
+function createInspectorGrid(...fields) {
+  const grid = document.createElement("div");
+
+  grid.className = "trace-inspector-grid";
+
+  grid.append(...fields);
+
+  return grid;
+}
+
+function createInspectorMetric(label, value) {
+  const metric = document.createElement("div");
+
+  metric.className = "trace-inspector-metric";
+
+  const heading = document.createElement("div");
+
+  heading.className = "trace-inspector-metric-label";
+
+  heading.textContent = label;
+
+  const content = document.createElement("div");
+
+  content.className = "trace-inspector-metric-value";
+
+  content.textContent = String(value ?? "—");
+
+  metric.append(heading, content);
+
+  return metric;
+}
+
+function renderInspectorHeader(metadata) {
+  const { execution, model, tool, identity } = metadata;
+
+  const section = createInspectorSection();
 
   const typeNames = {
+    job: "Job execution",
     agent: "Agent execution",
     model_iteration: "Model iteration",
     tool_execution: "Tool execution",
   };
 
-  type.textContent = typeNames[span.spanType] ?? span.spanType;
+  const type = document.createElement("div");
+
+  type.className = "trace-inspector-type";
+
+  type.textContent = typeNames[execution.type] ?? execution.type;
 
   const title = document.createElement("h3");
 
   title.className = "trace-inspector-execution-title";
 
-  title.textContent =
-    span.name ||
-    (span.spanType === "model_iteration"
-      ? `Inference ${span.modelIteration ?? ""}`
-      : type.textContent);
+  if (model) {
+    title.textContent =
+      model.iteration !== null
+        ? `Inference ${model.iteration}`
+        : "Model inference";
+  } else if (tool) {
+    title.textContent = tool.name ?? "Tool execution";
+  } else if (execution.type === "agent") {
+    title.textContent =
+      execution.name ??
+      (identity.agentId === "glorp-cat-agent"
+        ? "GlorpCat"
+        : (identity.agentId ?? "Agent"));
+  } else {
+    title.textContent = execution.name ?? type.textContent;
+  }
+
+  section.append(type, title);
+
+  if (model?.name) {
+    const subtitle = document.createElement("div");
+
+    subtitle.className = "trace-inspector-model-name";
+
+    subtitle.textContent = model.name;
+
+    section.appendChild(subtitle);
+  }
 
   const status = document.createElement("div");
 
   status.className = "trace-inspector-status";
 
-  status.dataset.status = span.status;
+  status.dataset.status = execution.status ?? "unknown";
 
-  status.textContent = span.status;
+  status.textContent = execution.status ?? "Unknown";
 
-  section.append(type, title, status);
+  section.appendChild(status);
 
-  const overview = document.createElement("section");
-
-  overview.className = "trace-inspector-section";
-
-  const heading = document.createElement("h4");
-
-  heading.className = "trace-inspector-section-title";
-
-  heading.textContent = "Execution overview";
-
-  overview.append(
-    heading,
-    createInspectorField("Span ID", span.spanId),
-    createInspectorField("Parent span", span.parentSpanId),
-    createInspectorField("Agent ID", span.agentId),
-    createInspectorField("Job ID", span.jobId),
+  const metrics = createInspectorGrid(
+    createInspectorMetric(
+      "Span duration",
+      formatInspectorDuration(execution.duration),
+    ),
   );
 
-  inspectorContent.replaceChildren(section, overview);
+  if (model) {
+    metrics.appendChild(
+      createInspectorMetric(
+        "Iteration",
+        formatInspectorNumber(model.iteration),
+      ),
+    );
+  }
+
+  if (tool) {
+    metrics.appendChild(
+      createInspectorMetric(
+        "Tool elapsed time",
+        formatInspectorDuration(tool.elapsed),
+      ),
+    );
+  }
+
+  metrics.classList.add("trace-inspector-header-metrics");
+
+  section.appendChild(metrics);
+
+  return section;
+}
+
+function renderInspectorTiming(metadata) {
+  const { execution } = metadata;
+
+  const section = createInspectorSection("Execution timing");
+
+  section.append(
+    createInspectorField(
+      "Started at",
+      formatInspectorTimestamp(execution.startedAt),
+    ),
+
+    createInspectorField(
+      "Ended at",
+      formatInspectorTimestamp(execution.endedAt),
+    ),
+  );
+
+  return section;
+}
+
+function renderInspectorIdentity(metadata) {
+  const { identity } = metadata;
+
+  const section = createInspectorSection("Execution identity");
+
+  const fields = [
+    ["Span ID", identity.spanId],
+
+    ["Parent span ID", identity.parentSpanId],
+
+    ["Agent ID", identity.agentId],
+
+    ["Agent invocation ID", identity.agentInvocationId],
+
+    ["Job ID", identity.jobId],
+
+    ["Conversation ID", identity.conversationId],
+
+    ["Assistant message ID", identity.assistantMessageId],
+
+    ["Tool call ID", identity.toolCallId],
+  ];
+
+  for (const [label, value] of fields) {
+    if (value === null || value === undefined) {
+      continue;
+    }
+
+    section.appendChild(createInspectorField(label, value));
+  }
+
+  return section;
+}
+
+function renderInspectorSelection(span) {
+  if (!inspectorContent) return;
+
+  const metadata = extractExecutionMetadata(span);
+
+  if (!metadata) {
+    if (inspectorEmpty) {
+      inspectorContent.replaceChildren(inspectorEmpty);
+    }
+
+    return;
+  }
+
+  const sections = [
+    renderInspectorHeader(metadata),
+
+    renderInspectorTiming(metadata),
+
+    renderInspectorIdentity(metadata),
+  ];
+
+  inspectorContent.replaceChildren(...sections);
+
+  inspectorContent.scrollTop = 0;
 }
 
 // ============================================================
