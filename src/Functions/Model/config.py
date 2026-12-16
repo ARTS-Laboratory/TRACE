@@ -48,7 +48,7 @@ RERANKER_MODEL = "jinaai/jina-reranker-v3.5"
 MY_APP_NAMESPACE = uuid.UUID("e5bc9995-12cf-4b72-9118-2e008d7bb680")
 
 # Tokenizer settings
-EMBED_MODEL_ID = "Qwen/Qwen3-Embedding-8B"
+EMBED_MODEL_ID = "google/embeddinggemma-2"
 MAX_TOKENS = 1024
 
 # Default skills
