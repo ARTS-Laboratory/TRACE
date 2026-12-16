@@ -16,7 +16,10 @@ class Embedding:
             self.dense_model = SentenceTransformer(
                 model_name_or_path=EMBED_MODEL_ID,
                 device="cuda",
-                model_kwargs={"torch_dtype": torch.bfloat16},
+                model_kwargs={
+                    "torch_dtype": torch.bfloat16,
+                    "attn_implementation": "eager",
+                },
             )
 
         return self.dense_model
