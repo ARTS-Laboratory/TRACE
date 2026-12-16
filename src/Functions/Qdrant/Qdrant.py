@@ -3,7 +3,7 @@ from importlib.metadata import version
 
 from qdrant_client import QdrantClient, models
 
-from Functions.Model.config import EMBED_MODEL_ID, MAX_TOKENS, QDRANT_URL
+from Functions.Model.config import EMBED_MODEL_ID, MAX_TOKENS, QDRANT_URL, VECTOR_SIZE
 
 
 class Qdrant:
@@ -38,7 +38,9 @@ class Qdrant:
         created = self.client.create_collection(
             collection_name=collection_name,
             vectors_config={
-                "dense": models.VectorParams(size=4096, distance=models.Distance.COSINE)
+                "dense": models.VectorParams(
+                    size=VECTOR_SIZE, distance=models.Distance.COSINE
+                )
             },
             sparse_vectors_config={
                 "bm25": models.SparseVectorParams(

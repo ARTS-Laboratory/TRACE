@@ -50,6 +50,7 @@ MY_APP_NAMESPACE = uuid.UUID("e5bc9995-12cf-4b72-9118-2e008d7bb680")
 # Tokenizer settings
 EMBED_MODEL_ID = "google/embeddinggemma-2"
 MAX_TOKENS = 1024
+VECTOR_SIZE = 768
 
 # Default skills
 DEFAULT_SKILL_NAMES = ("skill-search",)
