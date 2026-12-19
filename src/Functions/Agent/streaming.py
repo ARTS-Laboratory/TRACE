@@ -27,7 +27,8 @@ async def streamResponse(
     visual_tool = toolManager.tools.get("create_visual")
     duplicate_filter = DuplicateVisualTableFilter(
         getattr(visual_tool, "created_tables", [])
-        if getattr(visual_tool, "suppress_duplicate_tables", True) else []
+        if getattr(visual_tool, "suppress_duplicate_tables", True)
+        else []
     )
 
     provider = create_chat_provider()

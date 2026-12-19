@@ -13,6 +13,7 @@ let initialized = false;
 
 let selectedSpanId = null;
 let selectionChangeHandler = null;
+let selectedMetadataSnapshot = null;
 
 const DEFAULT_SECTION_STATES = {
   "Context usage": true,
@@ -480,6 +481,7 @@ export function clearInspectorSelection() {
   const hadSelection = selectedSpanId !== null;
 
   selectedSpanId = null;
+  selectedMetadataSnapshot = null;
 
   if (inspectorContent && inspectorEmpty) {
     inspectorContent.replaceChildren(inspectorEmpty);
@@ -488,6 +490,39 @@ export function clearInspectorSelection() {
   if (hadSelection) {
     selectionChangeHandler?.();
   }
+}
+
+export function refreshInspectorSpan(span) {
+  if (
+    !inspectorOpen ||
+    !inspectorContent ||
+    !selectedSpanId ||
+    span?.spanId !== selectedSpanId
+  ) {
+    return false;
+  }
+
+  const metadata = extractExecutionMetadata(span);
+
+  if (!metadata) {
+    return false;
+  }
+
+  const snapshot = JSON.stringify(metadata);
+
+  // Ignore updates that do not affect
+  // the currently selected execution.
+  if (snapshot === selectedMetadataSnapshot) {
+    return false;
+  }
+
+  const previousScrollTop = inspectorContent.scrollTop;
+
+  renderInspectorSelection(span);
+
+  inspectorContent.scrollTop = previousScrollTop;
+
+  return true;
 }
 
 // ============================================================
@@ -1863,6 +1898,7 @@ function renderInspectorSelection(span) {
   hideInspectorTooltip();
 
   const metadata = extractExecutionMetadata(span);
+  selectedMetadataSnapshot = metadata ? JSON.stringify(metadata) : null;
 
   if (!metadata) {
     if (inspectorEmpty) {

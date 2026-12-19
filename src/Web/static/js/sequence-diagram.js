@@ -6,6 +6,7 @@ import {
   closeSequenceInspector,
   getSelectedSpanId,
   selectInspectorSpan,
+  refreshInspectorSpan,
 } from "./sequence-inspector.js";
 
 const workspace = document.getElementById("trace-workspace");
@@ -342,6 +343,26 @@ function renderSequenceWorkspace() {
   renderSelectedSequence();
 }
 
+function refreshSelectedInspector(sequence) {
+  if (!sequence || !isSequenceInspectorOpen()) {
+    return;
+  }
+
+  const spanId = getSelectedSpanId();
+
+  if (!spanId) {
+    return;
+  }
+
+  const span = sequence.spans.find((item) => item.spanId === spanId);
+
+  if (!span) {
+    return;
+  }
+
+  refreshInspectorSpan(span);
+}
+
 function renderSelectedSequence() {
   const sequence = getSelectedSequence();
   reconcileFilterOptions(sequence);
@@ -377,6 +398,10 @@ function renderSelectedSequence() {
     `${sequence.status} · ` + `${formatDuration(sequence.duration)}`;
 
   renderSequenceDiagram(sequence);
+
+  if (!switchingSequence) {
+    refreshSelectedInspector(sequence);
+  }
 
   if (switchingSequence) {
     canvas.scrollTop = 0;
