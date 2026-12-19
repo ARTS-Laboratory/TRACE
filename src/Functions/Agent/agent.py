@@ -35,8 +35,8 @@ class Agent:
         stats = ResponseStats()
         stats.set_model(self.model_manager.info)
         self.conversation.add_user(user_input, attachments)
-        model_iteration = 0
 
+        model_iteration = 0
         agent_context = None
         agent_started = False
         agent_terminated = False
@@ -62,10 +62,8 @@ class Agent:
                 agent_context = None
 
             # print("AGENT CONTEXT", agent_context) #temporary debug
-
+            visual_created = False
             while True:
-                visual_created = False
-
                 model_messages = self.conversation.get_model_messages()
 
                 if visual_created:
