@@ -14,6 +14,9 @@ let initialized = false;
 let selectedSpanId = null;
 let selectionChangeHandler = null;
 let selectedMetadataSnapshot = null;
+
+const renderedInspectorSections = new Map();
+
 const inspectorPayloadControllers = new WeakMap();
 const inspectorCopyControllers = new WeakMap();
 
