@@ -14,7 +14,10 @@ let initialized = false;
 let selectedSpanId = null;
 let selectionChangeHandler = null;
 let selectedMetadataSnapshot = null;
-const renderedInspectorSections = new Map();
+const inspectorPayloadControllers = new WeakMap();
+const inspectorCopyControllers = new WeakMap();
+
+const INSPECTOR_COPY_DURATION = 1500;
 
 const DEFAULT_SECTION_STATES = {
   "Context usage": true,
@@ -331,6 +334,10 @@ function createInspectorInfoButton(key) {
 
   const button = document.createElement("button");
 
+  button.dataset.focusKey = `info:${key}`;
+
+  button.dataset.focusKey = `copy:${label}`;
+
   button.type = "button";
 
   button.className = "trace-inspector-info";
@@ -526,6 +533,17 @@ export function refreshInspectorSpan(span) {
     inspectorContent.scrollTop = previousScrollTop;
   }
 
+  if (inspectorTooltipAnchor) {
+    if (
+      inspectorTooltipAnchor.isConnected &&
+      !inspectorTooltipAnchor.closest("[inert]")
+    ) {
+      positionInspectorTooltip(inspectorTooltipAnchor);
+    } else {
+      hideInspectorTooltip();
+    }
+  }
+
   return true;
 }
 
@@ -702,6 +720,8 @@ function createInspectorCopyButton(text, label = "Copy content") {
 
   button.className = "trace-payload-copy trace-inspector-copy";
 
+  button.dataset.focusKey = `copy:${label}`;
+
   button.innerHTML = INSPECTOR_COPY_ICON;
 
   button.setAttribute("aria-label", label);
@@ -711,30 +731,39 @@ function createInspectorCopyButton(text, label = "Copy content") {
   announcement.className = "trace-inspector-copy-announcement";
 
   announcement.setAttribute("role", "status");
-
   announcement.setAttribute("aria-live", "polite");
+
+  const copyText = String(text);
 
   let resetTimer = null;
   let copying = false;
+  let confirmation = null;
+  let expiresAt = 0;
 
-  button.addEventListener("click", async (event) => {
-    event.stopPropagation();
-
-    if (copying) return;
-
-    copying = true;
-
+  function resetConfirmation() {
     clearTimeout(resetTimer);
 
+    confirmation = null;
+    expiresAt = 0;
+
+    button.classList.remove("trace-copy-success", "trace-copy-error");
+
+    button.innerHTML = INSPECTOR_COPY_ICON;
+
+    button.setAttribute("aria-label", label);
+
     announcement.textContent = "";
+  }
 
-    let copied = false;
+  function showConfirmation(
+    copied,
+    duration = INSPECTOR_COPY_DURATION,
+    announce = true,
+  ) {
+    clearTimeout(resetTimer);
 
-    try {
-      copied = await copyInspectorText(String(text));
-    } finally {
-      copying = false;
-    }
+    confirmation = copied;
+    expiresAt = performance.now() + duration;
 
     button.classList.toggle("trace-copy-success", copied);
 
@@ -746,17 +775,59 @@ function createInspectorCopyButton(text, label = "Copy content") {
 
     button.setAttribute("aria-label", copied ? "Copied" : "Copy failed");
 
-    announcement.textContent = copied ? "Copied to clipboard." : "Copy failed.";
+    announcement.textContent = announce
+      ? copied
+        ? "Copied to clipboard."
+        : "Copy failed."
+      : "";
 
-    resetTimer = setTimeout(() => {
-      button.classList.remove("trace-copy-success", "trace-copy-error");
+    resetTimer = setTimeout(resetConfirmation, duration);
+  }
 
-      button.innerHTML = INSPECTOR_COPY_ICON;
+  button.addEventListener("click", async (event) => {
+    event.stopPropagation();
 
-      button.setAttribute("aria-label", label);
+    if (copying) return;
 
-      announcement.textContent = "";
-    }, 1500);
+    copying = true;
+
+    resetConfirmation();
+
+    let copied = false;
+
+    try {
+      copied = await copyInspectorText(copyText);
+    } catch {
+      copied = false;
+    } finally {
+      copying = false;
+    }
+
+    if (!button.isConnected) return;
+
+    showConfirmation(copied);
+  });
+
+  inspectorCopyControllers.set(button, {
+    capture() {
+      return {
+        text: copyText,
+        confirmation,
+        expiresAt,
+      };
+    },
+
+    restore(state) {
+      if (!state || state.text !== copyText || state.confirmation === null) {
+        return;
+      }
+
+      const remaining = state.expiresAt - performance.now();
+
+      if (remaining > 0) {
+        showConfirmation(state.confirmation, remaining, false);
+      }
+    },
   });
 
   const wrapper = document.createElement("span");
@@ -870,6 +941,8 @@ function makeInspectorSectionCollapsible(section) {
   const toggle = document.createElement("button");
 
   toggle.type = "button";
+
+  toggle.dataset.focusKey = "section-toggle";
 
   toggle.className = "trace-inspector-section-toggle";
 
@@ -1642,6 +1715,7 @@ function renderModelThinking(metadata) {
     block.appendChild(
       createInspectorPayload(text, {
         plainText: true,
+        key: `thinking-${index}`,
       }),
     );
 
@@ -1710,10 +1784,14 @@ function createHighlightedJSON(value) {
   return code;
 }
 
-function createInspectorPayload(value, { plainText = false } = {}) {
+function createInspectorPayload(
+  value,
+  { plainText = false, key = "payload" } = {},
+) {
   const container = document.createElement("div");
 
   container.className = "trace-inspector-payload";
+  container.dataset.payloadKey = key;
 
   const box = document.createElement("pre");
 
@@ -1741,10 +1819,13 @@ function createInspectorPayload(value, { plainText = false } = {}) {
 
   toggle.hidden = true;
 
+  toggle.dataset.focusKey = "payload-toggle";
+  box.dataset.focusKey = "payload-box";
+
   let expanded = false;
 
-  toggle.addEventListener("click", () => {
-    expanded = !expanded;
+  function setExpanded(open) {
+    expanded = Boolean(open);
 
     box.classList.toggle("is-expanded", expanded);
 
@@ -1758,6 +1839,19 @@ function createInspectorPayload(value, { plainText = false } = {}) {
       box.scrollTop = 0;
       box.removeAttribute("tabindex");
     }
+  }
+
+  toggle.addEventListener("click", () => {
+    setExpanded(!expanded);
+  });
+
+  inspectorPayloadControllers.set(container, {
+    box,
+    toggle,
+
+    getExpanded: () => expanded,
+
+    setExpanded,
   });
   const actions = document.createElement("div");
 
@@ -1775,7 +1869,7 @@ function createInspectorPayload(value, { plainText = false } = {}) {
   requestAnimationFrame(() => {
     if (!container.isConnected) return;
 
-    toggle.hidden = box.scrollHeight <= box.clientHeight + 1;
+    toggle.hidden = !expanded && box.scrollHeight <= box.clientHeight + 1;
   });
 
   return container;
@@ -1864,7 +1958,7 @@ function renderInspectorSkillContext(metadata) {
 // Raw execution event rendering
 // ============================================================
 
-function createInspectorRawEvent(label, event) {
+function createInspectorRawEvent(label, event, key) {
   const field = document.createElement("div");
 
   field.className = "trace-inspector-raw-event";
@@ -1883,7 +1977,7 @@ function createInspectorRawEvent(label, event) {
     return field;
   }
 
-  field.appendChild(createInspectorPayload(event));
+  field.appendChild(createInspectorPayload(event, { key }));
 
   return field;
 }
@@ -1894,14 +1988,18 @@ function renderInspectorRawEvents(metadata) {
   const { start, terminal, related } = metadata.rawEvents;
 
   section.append(
-    createInspectorRawEvent("Start event", start),
+    createInspectorRawEvent("Start event", start, "start"),
 
-    createInspectorRawEvent("Terminal event", terminal),
+    createInspectorRawEvent("Terminal event", terminal, "terminal"),
   );
 
   if (related.length > 0) {
     section.appendChild(
-      createInspectorRawEvent(`Related events (${related.length})`, related),
+      createInspectorRawEvent(
+        `Related events (${related.length})`,
+        related,
+        "related",
+      ),
     );
   }
 
@@ -2016,6 +2114,212 @@ function createTrackedInspectorSection(definition, metadata) {
   };
 }
 
+// ============================================================
+// Inspector interaction state preservation
+// ============================================================
+
+function captureInspectorPayloadStates(section) {
+  const states = new Map();
+
+  const payloads = section.querySelectorAll(".trace-inspector-payload");
+
+  for (const payload of payloads) {
+    const controller = inspectorPayloadControllers.get(payload);
+
+    if (!controller) continue;
+
+    states.set(payload.dataset.payloadKey, {
+      expanded: controller.getExpanded(),
+      scrollTop: controller.box.scrollTop,
+    });
+  }
+
+  return states;
+}
+
+function restoreInspectorPayloadStates(section, states) {
+  const payloads = section.querySelectorAll(".trace-inspector-payload");
+
+  for (const payload of payloads) {
+    const state = states.get(payload.dataset.payloadKey);
+
+    const controller = inspectorPayloadControllers.get(payload);
+
+    if (!state || !controller) continue;
+
+    controller.setExpanded(state.expanded);
+
+    const maxScroll = Math.max(
+      0,
+      controller.box.scrollHeight - controller.box.clientHeight,
+    );
+
+    controller.box.scrollTop = Math.min(state.scrollTop, maxScroll);
+  }
+}
+
+function captureInspectorFocus(section) {
+  const active = document.activeElement;
+
+  if (!active || !section.contains(active)) {
+    return null;
+  }
+
+  const key = active.dataset.focusKey;
+
+  if (!key) return null;
+
+  const payload = active.closest(".trace-inspector-payload");
+
+  return {
+    key,
+    payloadKey: payload?.dataset.payloadKey ?? null,
+  };
+}
+
+function findInspectorControl(section, state) {
+  if (!state) return null;
+
+  let scope = section;
+
+  if (state.payloadKey !== null) {
+    scope = [...section.querySelectorAll(".trace-inspector-payload")].find(
+      (payload) => payload.dataset.payloadKey === state.payloadKey,
+    );
+
+    if (!scope) return null;
+  }
+
+  return (
+    [...scope.querySelectorAll("[data-focus-key]")].find(
+      (element) =>
+        element.dataset.focusKey === state.key &&
+        (state.payloadKey !== null ||
+          !element.closest(".trace-inspector-payload")),
+    ) ?? null
+  );
+}
+
+function restoreInspectorFocus(section, state) {
+  if (!state) return;
+
+  let target = findInspectorControl(section, state);
+
+  if (
+    !target ||
+    target.hidden ||
+    target.closest("[inert]") ||
+    target.tabIndex < 0
+  ) {
+    target = section.querySelector(".trace-inspector-section-toggle");
+  }
+
+  if (target && !target.closest("[inert]")) {
+    target.focus({
+      preventScroll: true,
+    });
+  }
+}
+
+function captureInspectorCopyStates(section) {
+  const states = [];
+
+  const buttons = section.querySelectorAll(".trace-inspector-copy");
+
+  for (const button of buttons) {
+    const controller = inspectorCopyControllers.get(button);
+
+    if (!controller) continue;
+
+    const payload = button.closest(".trace-inspector-payload");
+
+    states.push({
+      key: button.dataset.focusKey,
+
+      payloadKey: payload?.dataset.payloadKey ?? null,
+
+      confirmation: controller.capture(),
+    });
+  }
+
+  return states;
+}
+
+function restoreInspectorCopyStates(section, states) {
+  for (const state of states) {
+    const button = findInspectorControl(section, state);
+
+    if (!button) continue;
+
+    inspectorCopyControllers.get(button)?.restore(state.confirmation);
+  }
+}
+
+function captureInspectorTooltipState(section) {
+  const anchor = inspectorTooltipAnchor;
+
+  if (!anchor || !section.contains(anchor)) {
+    return null;
+  }
+
+  return {
+    key: anchor.dataset.focusKey,
+
+    payloadKey: null,
+
+    visible: inspectorTooltip?.classList.contains("is-visible") ?? false,
+  };
+}
+
+function restoreInspectorTooltipState(section, state) {
+  if (!state) return;
+
+  const anchor = findInspectorControl(section, state);
+
+  if (
+    !anchor ||
+    anchor.closest("[inert]") ||
+    (!anchor.matches(":hover") && document.activeElement !== anchor)
+  ) {
+    return;
+  }
+
+  const key = state.key?.replace(/^info:/, "");
+
+  const description = INSPECTOR_TOOLTIPS[key];
+
+  if (!description) return;
+
+  showInspectorTooltip(
+    anchor,
+    key,
+    description,
+    state.visible ? 0 : INSPECTOR_TOOLTIP_DELAY,
+  );
+}
+
+function captureInspectorSectionState(section) {
+  return {
+    payloads: captureInspectorPayloadStates(section),
+
+    focus: captureInspectorFocus(section),
+
+    copies: captureInspectorCopyStates(section),
+
+    tooltip: captureInspectorTooltipState(section),
+  };
+}
+
+function restoreInspectorSectionState(section, state) {
+  restoreInspectorPayloadStates(section, state.payloads);
+
+  restoreInspectorCopyStates(section, state.copies);
+
+  restoreInspectorFocus(section, state.focus);
+
+  restoreInspectorTooltipState(section, state.tooltip);
+}
+
 function updateInspectorSections(metadata) {
   const definitions = getInspectorSectionDefinitions(metadata);
 
@@ -2048,6 +2352,8 @@ function updateInspectorSections(metadata) {
     const replacement = createTrackedInspectorSection(definition, metadata);
 
     if (existing) {
+      const interactionState = captureInspectorSectionState(existing.element);
+
       if (
         inspectorTooltipAnchor &&
         existing.element.contains(inspectorTooltipAnchor)
@@ -2056,6 +2362,8 @@ function updateInspectorSections(metadata) {
       }
 
       existing.element.replaceWith(replacement.element);
+
+      restoreInspectorSectionState(replacement.element, interactionState);
     }
 
     renderedInspectorSections.set(definition.key, replacement);
