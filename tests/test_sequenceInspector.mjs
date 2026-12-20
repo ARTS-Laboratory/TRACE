@@ -2338,3 +2338,768 @@ test("Copy success and failure confirmations expire after 1500 ms", async () => 
     }
   }
 });
+
+// ============================================================
+// Deterministic timers for live-update and lifecycle tests
+// ============================================================
+
+async function withInspectorTimers(run) {
+  const originalSet = globalThis.setTimeout;
+  const originalClear = globalThis.clearTimeout;
+  const timers = new Map();
+  let nextId = 0;
+
+  globalThis.setTimeout = (callback, delay = 0, ...args) => {
+    const id = ++nextId;
+    timers.set(id, {
+      due: now + delay,
+      callback: () => callback(...args),
+    });
+    return id;
+  };
+
+  globalThis.clearTimeout = (id) => timers.delete(id);
+
+  const clock = {
+    pending: () => timers.size,
+
+    advance(ms) {
+      const target = now + ms;
+
+      while (true) {
+        const next = [...timers]
+          .filter(([, timer]) => timer.due <= target)
+          .sort((a, b) => a[1].due - b[1].due)[0];
+
+        if (!next) break;
+
+        const [id, timer] = next;
+
+        tick(Math.max(0, timer.due - now));
+        timers.delete(id);
+        timer.callback();
+      }
+
+      tick(Math.max(0, target - now));
+    },
+  };
+
+  try {
+    return await run(clock);
+  } finally {
+    try {
+      api.closeSequenceInspector();
+    } finally {
+      globalThis.setTimeout = originalSet;
+      globalThis.clearTimeout = originalClear;
+      timers.clear();
+    }
+  }
+}
+
+// ============================================================
+// J. Selective live updates
+// ============================================================
+
+test("Identical refreshes preserve every section and the toolbar", () => {
+  const span = completeModel(makeModel());
+  select(span);
+
+  const sections = sectionKeys().map((key) => [key, section(key)]);
+  const toolbar = content().querySelector(".trace-inspector-section-controls");
+  const changes = selectionChanges;
+
+  assert.equal(refresh(structuredClone(span)), false);
+
+  for (const [key, element] of sections) {
+    assert.equal(section(key), element);
+  }
+
+  assert.equal(
+    content().querySelector(".trace-inspector-section-controls"),
+    toolbar,
+  );
+  assert.equal(selectionChanges, changes);
+});
+
+test("Refresh ignores absent or different selections and closed inspectors", () => {
+  assert.equal(refresh(makeTool()), false);
+
+  const span = makeTool();
+  select(span);
+  const header = section("header");
+
+  for (const candidate of [null, {}, makeModel()]) {
+    assert.equal(refresh(candidate), false);
+    assert.equal(section("header"), header);
+    assert.equal(api.getSelectedSpanId(), span.spanId);
+  }
+
+  api.closeSequenceInspector();
+
+  assert.equal(refresh(completeTool(span)), false);
+  assert.equal(api.isSequenceInspectorOpen(), false);
+  assert.deepEqual(sectionKeys(), []);
+});
+
+test("Tool completion replaces changed sections and retains unchanged sections", () => {
+  const span = makeTool();
+  select(span);
+
+  const before = new Map(sectionKeys().map((key) => [key, section(key)]));
+  const changes = selectionChanges;
+
+  assert.equal(refresh(completeTool(span)), true);
+
+  for (const key of [
+    "header",
+    "tool-result",
+    "execution-timing",
+    "raw-events",
+  ]) {
+    assert.notEqual(section(key), before.get(key), key);
+    assert.equal(before.get(key).isConnected, false);
+  }
+
+  for (const key of ["tool-arguments", "skill-context", "execution-identity"]) {
+    assert.equal(section(key), before.get(key), key);
+  }
+
+  assert.equal(
+    section("header").querySelector(".trace-inspector-status").textContent,
+    "completed",
+  );
+  assert.equal(
+    payloadBox("tool-result").textContent,
+    JSON.stringify({ time: "12:00:01" }, null, 2),
+  );
+  assert.equal(selectionChanges, changes);
+});
+
+test("Live terminal updates render failed, cancelled, and interrupted tools", () => {
+  for (const status of ["failed", "cancelled", "interrupted"]) {
+    const span = makeTool();
+    select(span);
+
+    assert.equal(
+      refresh(
+        completeTool(span, {
+          status,
+          terminalEvent: makeEvent(4, `tool_${status}`),
+        }),
+      ),
+      true,
+    );
+
+    assert.equal(
+      section("header").querySelector(".trace-inspector-status").dataset.status,
+      status,
+    );
+    assert.equal(
+      section("tool-result").querySelector(".trace-inspector-note").textContent,
+      "No tool result recorded.",
+    );
+  }
+});
+
+test("Changing token statistics replaces only tokens and raw events", () => {
+  const span = completeModel(makeModel());
+  select(span);
+
+  const before = new Map(sectionKeys().map((key) => [key, section(key)]));
+  const updated = structuredClone(span);
+  updated.terminalEvent.data.statistics.tokens.generated = 200;
+
+  assert.equal(refresh(updated), true);
+
+  for (const [key, element] of before) {
+    if (["model-tokens", "raw-events"].includes(key)) {
+      assert.notEqual(section(key), element, key);
+    } else {
+      assert.equal(section(key), element, key);
+    }
+  }
+
+  assert.equal(
+    section("model-tokens").querySelectorAll(".trace-inspector-metric-value")[1]
+      .textContent,
+    "200",
+  );
+});
+
+test("Appended thinking blocks update thinking and raw events without rebuilding context", () => {
+  const span = withThinking(makeModel(), "First");
+  select(span);
+
+  const context = section("model-context");
+  const thinking = section("model-thinking");
+
+  assert.equal(refresh(withThinking(span, "Second")), true);
+  assert.equal(section("model-context"), context);
+  assert.notEqual(section("model-thinking"), thinking);
+
+  assert.equal(payloadBox("model-thinking", "thinking-0").textContent, "First");
+  assert.equal(
+    payloadBox("model-thinking", "thinking-1").textContent,
+    "Second",
+  );
+});
+
+test("Live agent skill context adds and removes its section in display order", () => {
+  const span = makeSpan({
+    startEvent: makeEvent(1, "span_started"),
+  });
+  select(span);
+
+  const header = section("header");
+  const updated = structuredClone(span);
+  updated.startEvent.data.skill_context = [{ name: "search" }];
+
+  assert.equal(refresh(updated), true);
+  assert.deepEqual(sectionKeys(), [
+    "header",
+    "skill-context",
+    "execution-timing",
+    "execution-identity",
+    "raw-events",
+  ]);
+
+  const skills = section("skill-context");
+
+  assert.equal(refresh(span), true);
+  assert.equal(section("skill-context"), undefined);
+  assert.equal(skills.isConnected, false);
+  assert.equal(section("header"), header);
+});
+
+test("Rapid sequential refreshes settle on the latest metadata without duplicate sections", () => {
+  const span = completeModel(makeModel());
+  select(span);
+
+  for (let generated = 100; generated <= 120; generated++) {
+    const updated = structuredClone(span);
+    updated.terminalEvent.data.statistics.tokens.generated = generated;
+
+    assert.equal(api.refreshInspectorSpan(updated), true);
+  }
+
+  tick();
+
+  assert.equal(
+    section("model-tokens").querySelectorAll(".trace-inspector-metric-value")[1]
+      .textContent,
+    "120",
+  );
+  assert.equal(new Set(sectionKeys()).size, sectionKeys().length);
+  assert.equal(
+    content().querySelectorAll(".trace-inspector-section-controls").length,
+    1,
+  );
+});
+
+// ============================================================
+// K. Interaction state during live updates
+// ============================================================
+
+test("Changed sections retain expansion choices and inspector scroll position", () => {
+  const span = makeTool();
+  select(span);
+
+  collapseSection("tool-result");
+  expandSection("raw-events");
+  content().scrollTop = 320;
+
+  assert.equal(refresh(completeTool(span)), true);
+  assert.equal(sectionOpen("tool-result"), false);
+  assert.equal(sectionOpen("raw-events"), true);
+  assert.equal(content().scrollTop, 320);
+});
+
+test("Replaced payloads retain expansion and clamp scroll to available content", () => {
+  for (const [scroll, expected] of [
+    [120, 120],
+    [1200, 560],
+  ]) {
+    const span = completeTool(makeTool());
+    select(span);
+
+    payloadToggle("tool-result").click();
+
+    const oldBox = payloadBox("tool-result");
+    oldBox.scrollHeight = 2000;
+    oldBox.scrollTop = scroll;
+
+    const updated = structuredClone(span);
+    updated.terminalEvent.data.result = { text: "Updated result" };
+
+    assert.equal(refresh(updated), true);
+
+    const box = payloadBox("tool-result");
+
+    assert.notEqual(box, oldBox);
+    assert.equal(box.classList.contains("is-expanded"), true);
+    assert.equal(
+      payloadToggle("tool-result").getAttribute("aria-expanded"),
+      "true",
+    );
+    assert.equal(box.scrollTop, expected);
+  }
+});
+
+test("Raw event payload state follows each payload key independently", () => {
+  const span = withThinking(completeModel(makeModel()), "First");
+  select(span);
+  expandSection("raw-events");
+
+  payloadToggle("raw-events", "start").click();
+  payloadToggle("raw-events", "related").click();
+  payloadBox("raw-events", "start").scrollTop = 30;
+  payloadBox("raw-events", "related").scrollTop = 80;
+
+  assert.equal(refresh(withThinking(span, "Second")), true);
+
+  for (const [key, expanded, scroll] of [
+    ["start", true, 30],
+    ["terminal", false, 0],
+    ["related", true, 80],
+  ]) {
+    assert.equal(
+      payloadBox("raw-events", key).classList.contains("is-expanded"),
+      expanded,
+      key,
+    );
+    assert.equal(payloadBox("raw-events", key).scrollTop, scroll, key);
+  }
+});
+
+test("Focus follows matching copy, payload toggle, payload box, and section controls", () => {
+  const control = (kind) =>
+    ({
+      copy: () => payloadCopy("tool-result"),
+      toggle: () => payloadToggle("tool-result"),
+      box: () => payloadBox("tool-result"),
+      section: () => sectionToggle("tool-result"),
+    })[kind]();
+
+  for (const kind of ["copy", "toggle", "box", "section"]) {
+    const span = completeTool(makeTool());
+    select(span);
+    payloadToggle("tool-result").click();
+
+    const old = control(kind);
+    old.focus();
+    assert.equal(document.activeElement, old);
+
+    const updated = structuredClone(span);
+    updated.terminalEvent.data.result = { text: "Changed" };
+
+    assert.equal(refresh(updated), true);
+    assert.notEqual(control(kind), old);
+    assert.equal(document.activeElement, control(kind), kind);
+  }
+});
+
+test("Focus falls back to the section toggle when the focused payload disappears", () => {
+  const span = completeTool(makeTool());
+  select(span);
+  payloadCopy("tool-result").focus();
+
+  const updated = structuredClone(span);
+  delete updated.terminalEvent.data.result;
+
+  assert.equal(refresh(updated), true);
+  assert.equal(payload("tool-result"), undefined);
+  assert.equal(document.activeElement, sectionToggle("tool-result"));
+});
+
+test("Updating another section leaves the active control untouched", () => {
+  const span = makeTool();
+  select(span);
+
+  const copy = payloadCopy("tool-arguments");
+  copy.focus();
+
+  assert.equal(refresh(completeTool(span)), true);
+  assert.equal(payloadCopy("tool-arguments"), copy);
+  assert.equal(document.activeElement, copy);
+});
+
+test("Unchanged copied content retains success or failure until its original expiry", async () => {
+  await withInspectorTimers(async (clock) => {
+    for (const succeeds of [true, false]) {
+      const span = makeTool();
+      select(span);
+      expandSection("raw-events");
+
+      navigator.clipboard.writeText = async () => {
+        if (!succeeds) throw new Error("Denied");
+      };
+      document.execCommand = () => false;
+
+      const oldCopy = payloadCopy("raw-events", "start");
+      oldCopy.click();
+      await flushPromises();
+
+      const expires = now + 1500;
+      clock.advance(600);
+
+      assert.equal(refresh(completeTool(span)), true);
+
+      const copy = payloadCopy("raw-events", "start");
+      const label = succeeds ? "Copied" : "Copy failed";
+
+      assert.notEqual(copy, oldCopy);
+      assert.equal(copy.getAttribute("aria-label"), label);
+      assert.equal(
+        payload("raw-events", "start").querySelector(
+          ".trace-inspector-copy-announcement",
+        ).textContent,
+        "",
+      );
+      assert.equal(clock.pending(), 1);
+
+      clock.advance(expires - now - 1);
+      assert.equal(copy.getAttribute("aria-label"), label);
+
+      clock.advance(1);
+      assert.equal(copy.getAttribute("aria-label"), "Copy complete payload");
+      assert.equal(clock.pending(), 0);
+    }
+  });
+});
+
+test("Changed copied content loses its confirmation instead of showing stale success", async () => {
+  await withInspectorTimers(async (clock) => {
+    const span = completeTool(makeTool());
+    select(span);
+
+    payloadCopy("tool-result").click();
+    await flushPromises();
+
+    const updated = structuredClone(span);
+    updated.terminalEvent.data.result = { text: "New output" };
+
+    assert.equal(refresh(updated), true);
+    assert.equal(
+      payloadCopy("tool-result").getAttribute("aria-label"),
+      "Copy complete payload",
+    );
+    assert.equal(
+      payloadCopy("tool-result").classList.contains("trace-copy-success"),
+      false,
+    );
+    assert.equal(clock.pending(), 0);
+  });
+});
+
+test("A focused visible tooltip follows its control through section replacement", async () => {
+  await withInspectorTimers(async (clock) => {
+    const span = completeModel(makeModel());
+    select(span);
+
+    const old = section("model-context").querySelector(".trace-inspector-info");
+    old.focus();
+    clock.advance(150);
+
+    assert.equal(tooltip().getAttribute("aria-hidden"), "false");
+
+    const updated = structuredClone(span);
+    updated.terminalEvent.data.statistics.model.context_used = 8192;
+    updated.terminalEvent.data.statistics.model.context_usage = 25;
+
+    assert.equal(refresh(updated), true);
+    clock.advance(150);
+
+    const current = section("model-context").querySelector(
+      ".trace-inspector-info",
+    );
+
+    assert.notEqual(current, old);
+    assert.equal(document.activeElement, current);
+    assert.equal(current.getAttribute("aria-describedby"), tooltip().id);
+    assert.equal(old.hasAttribute("aria-describedby"), false);
+    assert.equal(tooltip().getAttribute("aria-hidden"), "false");
+  });
+});
+
+test("A hover tooltip is dismissed when replacement has no hover or keyboard focus", async () => {
+  await withInspectorTimers(async (clock) => {
+    const span = completeModel(makeModel());
+    select(span);
+
+    const old = section("model-context").querySelector(".trace-inspector-info");
+    old.hovered = true;
+    old.emit("pointerenter", { pointerType: "mouse" });
+    clock.advance(150);
+
+    assert.equal(tooltip().getAttribute("aria-hidden"), "false");
+
+    const updated = structuredClone(span);
+    updated.terminalEvent.data.statistics.model.context_used = 8192;
+
+    assert.equal(refresh(updated), true);
+    clock.advance(150);
+
+    assert.equal(tooltip().getAttribute("aria-hidden"), "true");
+    assert.equal(old.hasAttribute("aria-describedby"), false);
+    assert.equal(clock.pending(), 0);
+  });
+});
+
+// ============================================================
+// L. Lifecycle, cleanup, and response isolation
+// ============================================================
+
+test("Response and conversation changes reset section preferences", () => {
+  for (const identity of [{ assistantMessageId: 202 }, { conversationId: 2 }]) {
+    select(makeModel());
+    collapseSection("model-context");
+    expandSection("raw-events");
+
+    select(makeModel({ spanId: "other", ...identity }));
+
+    assert.equal(sectionOpen("model-context"), true);
+    assert.equal(sectionOpen("raw-events"), false);
+  }
+});
+
+test("Explicit preference reset works while no execution is selected", () => {
+  select(makeModel());
+  collapseSection("model-context");
+  expandSection("raw-events");
+
+  api.clearInspectorSelection();
+  api.resetInspectorSectionPreferences();
+
+  select(makeModel());
+
+  assert.equal(sectionOpen("model-context"), true);
+  assert.equal(sectionOpen("raw-events"), false);
+});
+
+test("Closing restores focus and accessibility state; reopening starts empty", () => {
+  select(makeTool());
+  payloadCopy("tool-arguments").focus();
+  nodes.get("trace-inspector-close").click();
+
+  assert.equal(document.activeElement, nodes.get("trace-inspector-toggle"));
+  assert.equal(api.isSequenceInspectorOpen(), false);
+  assert.equal(api.getSelectedSpanId(), null);
+  assert.equal(inspector().inert, true);
+  assert.equal(inspector().getAttribute("aria-hidden"), "true");
+  assert.equal(
+    nodes.get("trace-inspector-toggle").getAttribute("aria-expanded"),
+    "false",
+  );
+
+  nodes.get("trace-inspector-toggle").click();
+
+  assert.equal(api.isSequenceInspectorOpen(), true);
+  assert.equal(inspector().inert, false);
+  assert.equal(inspector().getAttribute("aria-hidden"), "false");
+  assert.equal(
+    nodes.get("trace-inspector-toggle").getAttribute("aria-expanded"),
+    "true",
+  );
+  assert.equal(api.getSelectedSpanId(), null);
+  assert.deepEqual(sectionKeys(), []);
+  assert.equal(content().firstElementChild, empty());
+});
+
+test("Clearing selection keeps the panel open and notifies only once", () => {
+  select(makeTool());
+  const changes = selectionChanges;
+
+  api.clearInspectorSelection();
+
+  assert.equal(api.isSequenceInspectorOpen(), true);
+  assert.equal(api.getSelectedSpanId(), null);
+  assert.equal(content().firstElementChild, empty());
+  assert.equal(selectionChanges, changes + 1);
+
+  api.clearInspectorSelection();
+  api.closeSequenceInspector();
+  api.closeSequenceInspector();
+
+  assert.equal(selectionChanges, changes + 1);
+});
+
+test("Invalid selection requests leave the current execution intact", () => {
+  select(makeTool());
+
+  const header = section("header");
+  const changes = selectionChanges;
+
+  for (const candidate of [null, undefined, {}, { spanId: "" }]) {
+    api.selectInspectorSpan(candidate);
+
+    assert.equal(section("header"), header);
+    assert.equal(api.getSelectedSpanId(), "tool-1");
+    assert.equal(selectionChanges, changes);
+  }
+});
+
+test("New selections do not inherit payload expansion, scrolling, or copy confirmations", async () => {
+  await withInspectorTimers(async (clock) => {
+    const span = completeTool(makeTool());
+    select(span);
+
+    payloadToggle("tool-result").click();
+    payloadBox("tool-result").scrollTop = 100;
+    content().scrollTop = 300;
+
+    payloadCopy("tool-result").click();
+    await flushPromises();
+
+    select(completeTool(makeTool({ spanId: "tool-2" })));
+
+    assert.equal(
+      payloadBox("tool-result").classList.contains("is-expanded"),
+      false,
+    );
+    assert.equal(payloadBox("tool-result").scrollTop, 0);
+    assert.equal(content().scrollTop, 0);
+    assert.equal(
+      payloadCopy("tool-result").getAttribute("aria-label"),
+      "Copy complete payload",
+    );
+    assert.equal(clock.pending(), 0);
+  });
+});
+
+test("Copy timers are disposed on section removal, replacement, selection change, clear, and close", async () => {
+  await withInspectorTimers(async (clock) => {
+    for (const action of ["remove", "replace", "select", "clear", "close"]) {
+      const span = makeSpan({
+        startEvent: makeEvent(1, "span_started", {
+          skill_context: [{ name: "old" }],
+        }),
+      });
+
+      select(span);
+      expandSection("skill-context");
+      payloadCopy("skill-context").click();
+      await flushPromises();
+
+      assert.equal(clock.pending(), 1, action);
+
+      if (["remove", "replace"].includes(action)) {
+        const updated = structuredClone(span);
+
+        if (action === "remove") {
+          delete updated.startEvent.data.skill_context;
+        } else {
+          updated.startEvent.data.skill_context = [{ name: "new" }];
+        }
+
+        assert.equal(refresh(updated), true);
+      } else if (action === "select") {
+        select(makeTool());
+      } else if (action === "clear") {
+        api.clearInspectorSelection();
+      } else {
+        api.closeSequenceInspector();
+      }
+
+      assert.equal(clock.pending(), 0, action);
+      clock.advance(2000);
+    }
+  });
+});
+
+test("A clipboard operation completed after selection change cannot confirm on the new execution", async () => {
+  await withInspectorTimers(async (clock) => {
+    select(makeTool());
+
+    let finish;
+    navigator.clipboard.writeText = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+
+    const old = payloadCopy("tool-arguments");
+    old.click();
+
+    select(makeTool({ spanId: "tool-2" }));
+
+    finish();
+    await flushPromises();
+
+    assert.equal(old.isConnected, false);
+    assert.equal(old.classList.contains("trace-copy-success"), false);
+    assert.equal(
+      payloadCopy("tool-arguments").getAttribute("aria-label"),
+      "Copy complete payload",
+    );
+    assert.equal(clock.pending(), 0);
+  });
+});
+
+test("Tooltip dismissal clears accessibility links and pending callbacks", async () => {
+  await withInspectorTimers(async (clock) => {
+    for (const action of ["escape", "scroll", "outside", "collapse", "close"]) {
+      select(completeModel(makeModel()));
+      expandSection("model-context");
+
+      const anchor = section("model-context").querySelector(
+        ".trace-inspector-info",
+      );
+      anchor.focus();
+      clock.advance(150);
+
+      assert.equal(tooltip().getAttribute("aria-hidden"), "false", action);
+
+      if (action === "escape") {
+        document.body.emit("keydown", { key: "Escape" });
+      } else if (action === "scroll") {
+        document.body.emit("scroll");
+      } else if (action === "outside") {
+        document.body.emit("pointerdown", { target: document.body });
+      } else if (action === "collapse") {
+        collapseSection("model-context");
+      } else {
+        api.closeSequenceInspector();
+      }
+
+      assert.equal(tooltip().getAttribute("aria-hidden"), "true", action);
+      assert.equal(anchor.hasAttribute("aria-describedby"), false, action);
+      assert.equal(clock.pending(), 0, action);
+    }
+  });
+});
+
+test("Closing or removing an anchor cancels a tooltip before it appears", async () => {
+  await withInspectorTimers(async (clock) => {
+    for (const action of ["close", "remove"]) {
+      const span = makeSpan({
+        startEvent: makeEvent(1, "span_started", {
+          skill_context: [],
+        }),
+      });
+      select(span);
+
+      const anchor = section("skill-context").querySelector(
+        ".trace-inspector-info",
+      );
+      anchor.emit("pointerenter", { pointerType: "mouse" });
+
+      assert.equal(clock.pending(), 1);
+
+      if (action === "close") {
+        api.closeSequenceInspector();
+      } else {
+        const updated = structuredClone(span);
+        delete updated.startEvent.data.skill_context;
+
+        assert.equal(refresh(updated), true);
+      }
+
+      assert.equal(clock.pending(), 0);
+
+      clock.advance(500);
+
+      assert.equal(tooltip().getAttribute("aria-hidden"), "true");
+      assert.equal(anchor.hasAttribute("aria-describedby"), false);
+    }
+  });
+});
