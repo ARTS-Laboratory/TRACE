@@ -1133,208 +1133,164 @@ test("Metadata extraction and nested mutations leave source spans intact", () =>
 });
 
 // ============================================================
-// B. Execution metadata extraction
+// C. Model statistics
 // ============================================================
 
-test("Metadata rejects missing span identities", () => {
-  for (const span of [undefined, null, {}, { spanId: null }, { spanId: "" }]) {
-    assert.equal(api.extractExecutionMetadata(span), null);
-  }
-});
+test("Model name uses terminal, start, then span precedence", () => {
+  const span = completeModel(makeModel({ name: "Span model" }));
 
-test("Metadata preserves every execution identity", () => {
-  const span = makeTool();
-  assert.deepEqual(api.extractExecutionMetadata(span).identity, {
-    spanId: "tool-1",
-    parentSpanId: "agent-1",
-    jobId: "job-1",
-    agentId: "glorp-cat-agent",
-    agentInvocationId: "agent-1",
-    conversationId: 1,
-    assistantMessageId: 101,
-    toolCallId: "call-1",
-  });
-});
+  span.startEvent.data.model_name = "Start model";
+  span.terminalEvent.data.model_name = "Terminal model";
 
-test("Metadata preserves execution details and terminal statuses", () => {
-  for (const status of [
-    "running",
-    "completed",
-    "failed",
-    "cancelled",
-    "interrupted",
+  for (const expected of [
+    "Terminal model",
+    "Start model",
+    "Span model",
+    null,
   ]) {
-    const span = makeSpan({
-      name: "Main agent",
-      status,
-      endedAt: "2026-12-11T12:00:05.000000+00:00",
-      duration: 5,
-    });
-    assert.deepEqual(api.extractExecutionMetadata(span).execution, {
-      type: "agent",
-      name: "Main agent",
-      status,
-      startedAt: "2026-12-11T12:00:00.000000+00:00",
-      endedAt: "2026-12-11T12:00:05.000000+00:00",
-      duration: 5,
-    });
+    assert.equal(api.extractExecutionMetadata(span).model.name, expected);
+
+    if (expected === "Terminal model") {
+      delete span.terminalEvent.data.model_name;
+    }
+
+    if (expected === "Start model") {
+      delete span.startEvent.data.model_name;
+    }
+
+    if (expected === "Span model") {
+      delete span.name;
+    }
   }
 });
 
-test("Missing optional metadata has explicit unavailable values", () => {
-  const metadata = api.extractExecutionMetadata({
-    spanId: "minimal",
-    spanType: "agent",
-    status: "running",
-  });
-  assert.deepEqual(metadata, {
-    identity: {
-      spanId: "minimal",
-      parentSpanId: null,
-      jobId: null,
-      agentId: null,
-      agentInvocationId: null,
-      conversationId: null,
-      assistantMessageId: null,
-      toolCallId: null,
-    },
-    execution: {
-      type: "agent",
-      name: null,
-      status: "running",
-      startedAt: null,
-      endedAt: null,
-      duration: null,
-    },
-    model: null,
-    tool: null,
-    skillContext: null,
-    rawEvents: { start: null, terminal: null, related: [] },
-  });
-});
+test("Model iteration uses span, start, then terminal precedence", () => {
+  const span = completeModel(makeModel({ modelIteration: 3 }));
 
-test("Zero execution duration is preserved", () => {
-  const span = makeSpan({ duration: 0 });
-  assert.equal(api.extractExecutionMetadata(span).execution.duration, 0);
-});
+  span.startEvent.data.model_iteration = 2;
+  span.terminalEvent.data.model_iteration = 1;
 
-test("Object and JSON event payloads produce equivalent metadata", () => {
-  const span = withSkillContext(
-    withThinking(completeModel(makeModel()), "Reasoning"),
-    [],
-  );
-  const expected = api.extractExecutionMetadata(span);
-  for (const field of ["data", "data_json"]) {
-    const encode = (event) => {
-      const { data, ...rest } = event;
-      return { ...rest, [field]: JSON.stringify(data) };
-    };
-    const actual = api.extractExecutionMetadata({
-      ...span,
-      startEvent: encode(span.startEvent),
-      terminalEvent: encode(span.terminalEvent),
-      relatedEvents: span.relatedEvents.map(encode),
-    });
-    const { rawEvents: expectedRaw, ...expectedFields } = expected;
-    const { rawEvents: actualRaw, ...actualFields } = actual;
-    assert.deepEqual(actualFields, expectedFields);
-    assert.equal(typeof actualRaw.start[field], "string");
+  for (const expected of [3, 2, 1, null]) {
+    assert.equal(api.extractExecutionMetadata(span).model.iteration, expected);
+
+    if (expected === 3) delete span.modelIteration;
+    if (expected === 2) delete span.startEvent.data.model_iteration;
+    if (expected === 1) delete span.terminalEvent.data.model_iteration;
   }
 });
 
-test("Persisted data_json takes precedence over data", () => {
-  const span = makeTool({
-    startEvent: {
-      data: { name: "fallback" },
-      data_json: JSON.stringify({ name: "persisted", arguments: { limit: 3 } }),
-    },
+test("Model context and all token counts are preserved", () => {
+  const metadata = api.extractExecutionMetadata(completeModel(makeModel()));
+
+  assert.deepEqual(metadata.model.context, {
+    context_used: 4096,
+    context_length: 32768,
+    context_usage: 12.5,
   });
-  assert.deepEqual(api.extractExecutionMetadata(span).tool, {
-    name: "persisted",
-    arguments: { limit: 3 },
-    result: null,
-    elapsed: null,
+
+  assert.deepEqual(metadata.model.tokens, {
+    prompt: 4000,
+    generated: 96,
+    prompt_processed: 3000,
+    cached: 1000,
   });
-  span.startEvent.data_json = null;
-  assert.equal(api.extractExecutionMetadata(span).tool.name, "fallback");
+
+  assert.equal(metadata.tool, null);
 });
 
-test("Malformed and nonobject payloads are safely unavailable", () => {
-  for (const value of [
+test("Cache hit rate uses cached divided by prompt including boundaries", () => {
+  for (const [cached, prompt, expected] of [
+    [1000, 4000, 25],
+    [0, 4000, 0],
+    [4000, 4000, 100],
+    [1, 3, 100 / 3],
+  ]) {
+    const span = completeModel(makeModel());
+
+    span.terminalEvent.data.statistics.tokens = { cached, prompt };
+
+    const actual = api.extractExecutionMetadata(span).model.cacheHitRate;
+
+    assert.ok(
+      Math.abs(actual - expected) < 1e-10,
+      `${cached}/${prompt}: ${actual}`,
+    );
+  }
+});
+
+test("Invalid or missing cache statistics produce unavailable rates", () => {
+  const invalid = [
     undefined,
     null,
-    "{",
-    "null",
-    "[]",
-    "42",
-    '"text"',
-    "false",
-    [],
-    42,
-    false,
-  ]) {
-    const span = makeTool({
-      name: "fallback",
-      startEvent: { data: value },
-      terminalEvent: { data_json: value },
-    });
-    assert.deepEqual(api.extractExecutionMetadata(span).tool, {
-      name: "fallback",
-      arguments: null,
-      result: null,
-      elapsed: null,
-    });
+    {},
+    { prompt: 100 },
+    { cached: 0 },
+    { prompt: 0, cached: 0 },
+    { prompt: -1, cached: 0 },
+    { prompt: 100, cached: -1 },
+    { prompt: 100, cached: 101 },
+  ];
+
+  for (const value of [null, "100", false, NaN, Infinity, -Infinity]) {
+    invalid.push({ prompt: value, cached: 0 }, { prompt: 100, cached: value });
+  }
+
+  for (const tokens of invalid) {
+    const span = completeModel(makeModel());
+
+    span.terminalEvent.data.statistics.tokens = tokens;
+
+    assert.equal(api.extractExecutionMetadata(span).model.cacheHitRate, null);
   }
 });
 
-test("Raw events retain original payloads and recorded ordering", () => {
-  const span = withThinking(completeModel(makeModel()), "First", "Second");
-  span.relatedEvents[0].id = 900;
-  span.relatedEvents[1].id = 100;
-  const metadata = api.extractExecutionMetadata(span);
-  assert.deepEqual(metadata.rawEvents, {
-    start: span.startEvent,
-    terminal: span.terminalEvent,
-    related: span.relatedEvents,
+test("Model speed and timing preserve all fields including zero load time", () => {
+  const metadata = api.extractExecutionMetadata(completeModel(makeModel()));
+
+  assert.deepEqual(metadata.model.speed, {
+    prompt: 1000,
+    generation: 48,
   });
-  assert.notEqual(metadata.rawEvents.start, span.startEvent);
-  assert.notEqual(metadata.rawEvents.terminal, span.terminalEvent);
-  assert.notEqual(metadata.rawEvents.related, span.relatedEvents);
+
+  assert.deepEqual(metadata.model.timing, {
+    load: 0,
+    thinking: 1,
+    generation: 2,
+    model_total: 3,
+  });
 });
 
-test("Metadata extraction and nested mutations leave source spans intact", () => {
-  const spans = [
-    withSkillContext(withThinking(completeModel(makeModel()), "Reasoning"), [
-      { name: "search" },
-    ]),
-    completeTool(makeTool()),
-  ];
-  for (const span of spans) {
-    const original = structuredClone(span);
-    const metadata = api.extractExecutionMetadata(span);
-    assert.deepEqual(span, original);
-    metadata.identity.spanId = "changed";
-    metadata.execution.status = "changed";
-    metadata.rawEvents.start.data.changed = true;
-    metadata.rawEvents.terminal.data.changed = true;
-    metadata.rawEvents.related.push(
-      makeEvent(999, "thinking_block", { text: "Changed" }),
-    );
-    if (metadata.model) {
-      metadata.model.context.context_used = -1;
-      metadata.model.tokens.prompt = -1;
-      metadata.model.speed.prompt = -1;
-      metadata.model.timing.load = -1;
-      metadata.model.thinkingBlocks.push("Changed");
-      metadata.skillContext[0].name = "changed";
-    } else {
-      metadata.tool.arguments.timezone = "changed";
-      metadata.tool.result.time = "changed";
-    }
-    assert.deepEqual(span, original);
-    const fresh = api.extractExecutionMetadata(span);
-    span.startEvent.data.changed = true;
-    assert.equal(fresh.rawEvents.start.data.changed, undefined);
+test("Running models have no invented finalized statistics", () => {
+  assert.deepEqual(api.extractExecutionMetadata(makeModel()).model, {
+    name: "Nemotron",
+    iteration: 1,
+    context: null,
+    tokens: null,
+    speed: null,
+    timing: null,
+    cacheHitRate: null,
+    thinkingBlocks: [],
+  });
+});
+
+test("Completed models tolerate missing or partial statistics", () => {
+  for (const statistics of [
+    undefined,
+    null,
+    {},
+    { tokens: { generated: 0 } },
+  ]) {
+    const span = completeModel(makeModel());
+
+    span.terminalEvent.data.statistics = statistics;
+
+    const model = api.extractExecutionMetadata(span).model;
+
+    assert.equal(model.context, null);
+    assert.deepEqual(model.tokens, statistics?.tokens ?? null);
+    assert.equal(model.speed, null);
+    assert.equal(model.timing, null);
+    assert.equal(model.cacheHitRate, null);
   }
 });
 
@@ -1425,114 +1381,6 @@ test("Tool skill context uses terminal then start and preserves empty context", 
   ]);
   span.terminalEvent.data.skill_context = [];
   assert.deepEqual(api.extractExecutionMetadata(span).skillContext, []);
-  span.terminalEvent.data.skill_context = null;
-  assert.deepEqual(api.extractExecutionMetadata(span).skillContext, [
-    { name: "start" },
-  ]);
-  delete span.startEvent.data.skill_context;
-  assert.equal(api.extractExecutionMetadata(span).skillContext, null);
-});
-
-// ============================================================
-// E. Thinking blocks and skill context
-// ============================================================
-
-test("Models distinguish absent, single, and multiple thinking blocks", () => {
-  for (const blocks of [[], ["First"], ["First", "Second"]]) {
-    const span = withThinking(makeModel(), ...blocks);
-    assert.deepEqual(
-      api.extractExecutionMetadata(span).model.thinkingBlocks,
-      blocks,
-    );
-  }
-});
-
-test("Thinking follows recorded array order without sorting or deduplication", () => {
-  const span = makeModel({
-    relatedEvents: [
-      makeEvent(30, "thinking_block", { text: "First" }),
-      makeEvent(10, "model_response_context", { text: "Not thinking" }),
-      makeEvent(20, "thinking_block", { text: "Second" }),
-      makeEvent(40, "thinking_block", { text: "First" }),
-    ],
-  });
-  assert.deepEqual(api.extractExecutionMetadata(span).model.thinkingBlocks, [
-    "First",
-    "Second",
-    "First",
-  ]);
-});
-
-test("Thinking ignores nonstring values while preserving recorded empty strings", () => {
-  const span = withThinking(
-    makeModel(),
-    null,
-    undefined,
-    0,
-    false,
-    {},
-    [],
-    "",
-    "Valid",
-  );
-  span.relatedEvents.push({ event_type: "thinking_block", data_json: "{" });
-  assert.deepEqual(api.extractExecutionMetadata(span).model.thinkingBlocks, [
-    "",
-    "Valid",
-  ]);
-});
-
-test("Model skill context distinguishes unavailable, empty, and populated values", () => {
-  assert.equal(api.extractExecutionMetadata(makeModel()).skillContext, null);
-  for (const skills of [null, [], {}, [{ name: "search", source: "local" }]]) {
-    assert.deepEqual(
-      api.extractExecutionMetadata(withSkillContext(makeModel(), skills))
-        .skillContext,
-      skills,
-    );
-  }
-});
-
-test("Model skill context uses latest recorded nonnull context event", () => {
-  const span = makeModel({
-    relatedEvents: [
-      makeEvent(30, "model_response_context", {
-        skill_context: [{ name: "old" }],
-      }),
-      makeEvent(10, "model_response_context", {
-        skill_context: [{ name: "latest" }],
-      }),
-      makeEvent(40, "thinking_block", {
-        skill_context: [{ name: "unrelated" }],
-      }),
-      makeEvent(50, "model_response_context", { skill_context: null }),
-      makeEvent(60, "model_response_context"),
-      { event_type: "model_response_context", data_json: "{" },
-    ],
-  });
-  assert.deepEqual(api.extractExecutionMetadata(span).skillContext, [
-    { name: "latest" },
-  ]);
-  assert.deepEqual(
-    api.extractExecutionMetadata(withSkillContext(span, [])).skillContext,
-    [],
-  );
-});
-
-test("Agent skill context uses terminal then start and preserves empty context", () => {
-  const span = makeSpan({
-    startEvent: makeEvent(1, "span_started", {
-      skill_context: [{ name: "start" }],
-    }),
-    terminalEvent: makeEvent(2, "span_completed", {
-      skill_context: [{ name: "terminal" }],
-    }),
-  });
-  assert.deepEqual(api.extractExecutionMetadata(span).skillContext, [
-    { name: "terminal" },
-  ]);
-  span.terminalEvent.data.skill_context = {};
-  assert.deepEqual(api.extractExecutionMetadata(span).skillContext, {});
   span.terminalEvent.data.skill_context = null;
   assert.deepEqual(api.extractExecutionMetadata(span).skillContext, [
     { name: "start" },
