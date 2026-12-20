@@ -7,6 +7,7 @@ import {
   getSelectedSpanId,
   selectInspectorSpan,
   refreshInspectorSpan,
+  resetInspectorSectionPreferences,
 } from "./sequence-inspector.js";
 
 const workspace = document.getElementById("trace-workspace");
@@ -350,13 +351,17 @@ function refreshSelectedInspector(sequence) {
 
   const spanId = getSelectedSpanId();
 
-  if (!spanId) {
+  if (!span) {
+    closeSequenceInspector();
+
     return;
   }
 
   const span = sequence.spans.find((item) => item.spanId === spanId);
 
   if (!span) {
+    closeSequenceInspector();
+
     return;
   }
 
@@ -376,6 +381,8 @@ function renderSelectedSequence() {
 
   if (switchingSequence) {
     closeSequenceInspector();
+
+    resetInspectorSectionPreferences();
   }
 
   if (!sequence) {

@@ -462,6 +462,12 @@ function synchronizeSectionPreferences(span) {
   }
 }
 
+export function resetInspectorSectionPreferences() {
+  sectionPreferences.clear();
+
+  inspectorResponseKey = null;
+}
+
 function getSectionPreference(title) {
   return (
     sectionPreferences.get(title) ?? DEFAULT_SECTION_STATES[title] ?? false
@@ -489,6 +495,7 @@ export function clearInspectorSelection() {
 
   selectedSpanId = null;
   selectedMetadataSnapshot = null;
+  disposeAllInspectorSections();
   renderedInspectorSections.clear();
 
   if (inspectorContent && inspectorEmpty) {
@@ -814,6 +821,12 @@ function createInspectorCopyButton(text, label = "Copy content") {
         confirmation,
         expiresAt,
       };
+    },
+
+    dispose() {
+      clearTimeout(resetTimer);
+
+      resetTimer = null;
     },
 
     restore(state) {
@@ -1823,6 +1836,10 @@ function createInspectorPayload(
 
   let expanded = false;
 
+  function updateToggleVisibility() {
+    toggle.hidden = !expanded && box.scrollHeight <= box.clientHeight + 1;
+  }
+
   function setExpanded(open) {
     expanded = Boolean(open);
 
@@ -1851,7 +1868,10 @@ function createInspectorPayload(
     getExpanded: () => expanded,
 
     setExpanded,
+
+    updateToggleVisibility,
   });
+
   const actions = document.createElement("div");
 
   actions.className = "trace-inspector-payload-actions";
@@ -1868,7 +1888,7 @@ function createInspectorPayload(
   requestAnimationFrame(() => {
     if (!container.isConnected) return;
 
-    toggle.hidden = !expanded && box.scrollHeight <= box.clientHeight + 1;
+    updateToggleVisibility();
   });
 
   return container;
@@ -2147,6 +2167,7 @@ function restoreInspectorPayloadStates(section, states) {
     if (!state || !controller) continue;
 
     controller.setExpanded(state.expanded);
+    controller.updateToggleVisibility();
 
     const maxScroll = Math.max(
       0,
@@ -2319,6 +2340,20 @@ function restoreInspectorSectionState(section, state) {
   restoreInspectorTooltipState(section, state.tooltip);
 }
 
+function disposeInspectorSection(section) {
+  const buttons = section.querySelectorAll(".trace-inspector-copy");
+
+  for (const button of buttons) {
+    inspectorCopyControllers.get(button)?.dispose();
+  }
+}
+
+function disposeAllInspectorSections() {
+  for (const tracked of renderedInspectorSections.values()) {
+    disposeInspectorSection(tracked.element);
+  }
+}
+
 function updateInspectorSections(metadata) {
   const definitions = getInspectorSectionDefinitions(metadata);
 
@@ -2335,6 +2370,7 @@ function updateInspectorSections(metadata) {
       hideInspectorTooltip();
     }
 
+    disposeInspectorSection(tracked.element);
     tracked.element.remove();
 
     renderedInspectorSections.delete(key);
@@ -2360,6 +2396,7 @@ function updateInspectorSections(metadata) {
         hideInspectorTooltip();
       }
 
+      disposeInspectorSection(existing.element);
       existing.element.replaceWith(replacement.element);
 
       restoreInspectorSectionState(replacement.element, interactionState);
@@ -2399,6 +2436,7 @@ function renderInspectorSelection(span) {
 
   hideInspectorTooltip();
 
+  disposeAllInspectorSections();
   renderedInspectorSections.clear();
 
   const metadata = extractExecutionMetadata(span);
