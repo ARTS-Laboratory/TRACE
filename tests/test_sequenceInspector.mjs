@@ -2271,7 +2271,7 @@ test("Repeated copy clicks share one pending clipboard operation", async () => {
 });
 
 test("Copy success and failure confirmations expire after 1500 ms", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.timers.enable(["setTimeout"]);
 
   for (const succeeds of [true, false]) {
     select(makeTool());
