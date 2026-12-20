@@ -1905,3 +1905,403 @@ test("Execution identity omits absent fields and timing formats recorded timesta
     ["2026-12-11 12:00:00.000000 UTC", "2026-12-11 12:00:01.000000 UTC"],
   );
 });
+
+// ============================================================
+// G. Collapsible section interactions
+// ============================================================
+
+test("Section defaults expose matching expansion and accessibility states", () => {
+  select(completeModel(makeModel()));
+
+  const open = new Set([
+    "model-context",
+    "model-tokens",
+    "model-speed",
+    "model-timing",
+  ]);
+  const bodies = new Set();
+
+  for (const key of sectionKeys().filter((key) => key !== "header")) {
+    const body = section(key).querySelector(".trace-inspector-section-body");
+    const expected = open.has(key);
+
+    assert.equal(sectionOpen(key), expected, key);
+    assert.equal(
+      sectionToggle(key).getAttribute("aria-expanded"),
+      String(expected),
+    );
+    assert.equal(body.inert, !expected);
+    assert.equal(body.getAttribute("aria-hidden"), String(!expected));
+    assert.equal(sectionToggle(key).getAttribute("aria-controls"), body.id);
+    assert.ok(body.id);
+    assert.equal(bodies.has(body.id), false);
+
+    bodies.add(body.id);
+  }
+});
+
+test("Section toggles change only their section and retain execution selection", () => {
+  select(completeTool(makeTool()));
+  const changes = selectionChanges;
+  const body = section("tool-arguments").querySelector(
+    ".trace-inspector-section-body",
+  );
+
+  sectionToggle("tool-arguments").click();
+  assert.equal(sectionOpen("tool-arguments"), false);
+  assert.equal(
+    sectionToggle("tool-arguments").getAttribute("aria-expanded"),
+    "false",
+  );
+  assert.equal(body.inert, true);
+  assert.equal(sectionOpen("tool-result"), true);
+
+  sectionToggle("tool-arguments").click();
+  assert.equal(sectionOpen("tool-arguments"), true);
+  assert.equal(
+    sectionToggle("tool-arguments").getAttribute("aria-expanded"),
+    "true",
+  );
+  assert.equal(body.inert, false);
+  assert.equal(api.getSelectedSpanId(), "tool-1");
+  assert.equal(selectionChanges, changes);
+});
+
+test("Expand all and Collapse all update every detail section", () => {
+  select(completeModel(makeModel()));
+  const toolbar = content().querySelector(".trace-inspector-section-controls");
+  const buttons = toolbar.querySelectorAll("button");
+  const header = section("header");
+
+  for (const [label, expected] of [
+    ["Expand all", true],
+    ["Collapse all", false],
+  ]) {
+    buttons.find((button) => button.textContent === label).click();
+
+    for (const key of sectionKeys().filter((key) => key !== "header")) {
+      const body = section(key).querySelector(".trace-inspector-section-body");
+
+      assert.equal(sectionOpen(key), expected, key);
+      assert.equal(
+        sectionToggle(key).getAttribute("aria-expanded"),
+        String(expected),
+      );
+      assert.equal(body.inert, !expected);
+      assert.equal(body.getAttribute("aria-hidden"), String(!expected));
+    }
+
+    assert.equal(section("header"), header);
+    assert.equal(sectionToggle("header"), null);
+  }
+});
+
+test("Collapsing a section returns focus from its payload to its toggle", () => {
+  select(makeTool());
+  const copy = payloadCopy("tool-arguments");
+
+  copy.focus();
+  assert.equal(document.activeElement, copy);
+
+  collapseSection("tool-arguments");
+  assert.equal(document.activeElement, sectionToggle("tool-arguments"));
+});
+
+test("Section choices persist across executions in the same response", () => {
+  select(makeModel());
+  collapseSection("model-context");
+  expandSection("raw-events");
+
+  select(makeTool());
+  assert.equal(sectionOpen("raw-events"), true);
+
+  select(makeModel({ spanId: "model-2", modelIteration: 2 }));
+  assert.equal(sectionOpen("model-context"), false);
+  assert.equal(sectionOpen("raw-events"), true);
+  assert.equal(sectionOpen("model-tokens"), true);
+});
+
+// ============================================================
+// H. Payload expansion controls
+// ============================================================
+
+test("Payload expansion is offered only when content overflows its preview", () => {
+  for (const [height, expectedHidden] of [
+    [240, true],
+    [241, true],
+    [242, false],
+  ]) {
+    api.selectInspectorSpan(makeTool());
+
+    const box = payloadBox("tool-arguments");
+    box.clientHeight = 240;
+    box.scrollHeight = height;
+
+    tick();
+    assert.equal(
+      payloadToggle("tool-arguments").hidden,
+      expectedHidden,
+      String(height),
+    );
+  }
+});
+
+test("Payload expansion and collapse update labels, focusability, and scroll", () => {
+  select(makeTool());
+  const box = payloadBox("tool-arguments");
+  const toggle = payloadToggle("tool-arguments");
+  const original = box.textContent;
+
+  assert.equal(toggle.textContent, "Show more");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(box.hasAttribute("tabindex"), false);
+
+  toggle.click();
+  assert.equal(box.classList.contains("is-expanded"), true);
+  assert.equal(toggle.textContent, "Show less");
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(box.getAttribute("tabindex"), "0");
+
+  box.scrollTop = 120;
+
+  toggle.click();
+  assert.equal(box.classList.contains("is-expanded"), false);
+  assert.equal(toggle.textContent, "Show more");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(box.hasAttribute("tabindex"), false);
+  assert.equal(box.scrollTop, 0);
+  assert.equal(box.textContent, original);
+});
+
+test("Tool argument and result payloads expand independently", () => {
+  select(completeTool(makeTool()));
+
+  payloadToggle("tool-arguments").click();
+  assert.equal(
+    payloadBox("tool-arguments").classList.contains("is-expanded"),
+    true,
+  );
+  assert.equal(
+    payloadBox("tool-result").classList.contains("is-expanded"),
+    false,
+  );
+
+  payloadToggle("tool-result").click();
+  payloadToggle("tool-arguments").click();
+  assert.equal(
+    payloadBox("tool-arguments").classList.contains("is-expanded"),
+    false,
+  );
+  assert.equal(
+    payloadBox("tool-result").classList.contains("is-expanded"),
+    true,
+  );
+});
+
+// ============================================================
+// I. Clipboard interactions
+// ============================================================
+
+test("Copying a collapsed payload copies complete JSON and announces success", async () => {
+  const span = completeTool(makeTool(), {
+    terminalEvent: makeEvent(4, "tool_finished", {
+      result: { text: "Long result\n".repeat(100) },
+    }),
+  });
+
+  select(span);
+  const copy = payloadCopy("tool-result");
+
+  copy.click();
+  await flushPromises();
+
+  assert.equal(
+    clipboard,
+    JSON.stringify(span.terminalEvent.data.result, null, 2),
+  );
+  assert.equal(clipboardWrites, 1);
+  assert.equal(copy.classList.contains("trace-copy-success"), true);
+  assert.equal(copy.getAttribute("aria-label"), "Copied");
+  assert.equal(
+    payloadBox("tool-result").classList.contains("is-expanded"),
+    false,
+  );
+
+  const announcement = payload("tool-result").querySelector(
+    ".trace-inspector-copy-announcement",
+  );
+
+  assert.equal(announcement.getAttribute("role"), "status");
+  assert.equal(announcement.getAttribute("aria-live"), "polite");
+  assert.equal(announcement.textContent, "Copied to clipboard.");
+});
+
+test("Thinking payload copies preserve literal text and line breaks", async () => {
+  const text = "<strong>Reasoning</strong>\nSecond line";
+
+  select(withThinking(makeModel(), text));
+  expandSection("model-thinking");
+
+  payloadCopy("model-thinking", "thinking-0").click();
+  await flushPromises();
+
+  assert.equal(clipboard, text);
+});
+
+test("Timestamp copy controls use the recorded timestamp rather than display formatting", async () => {
+  const span = completeTool(makeTool());
+
+  select(span);
+  expandSection("execution-timing");
+
+  const copy = section("execution-timing")
+    .querySelectorAll(".trace-inspector-copy")
+    .find((button) => button.getAttribute("aria-label") === "Copy Started at");
+
+  assert.ok(copy);
+
+  copy.click();
+  await flushPromises();
+
+  assert.equal(clipboard, span.startedAt);
+});
+
+test("Clipboard fallback copies the full payload and restores focus", async () => {
+  for (const unavailable of [true, false]) {
+    navigator.clipboard = unavailable
+      ? undefined
+      : {
+          async writeText() {
+            throw new Error("Permission denied");
+          },
+        };
+
+    select(makeTool());
+    const copy = payloadCopy("tool-arguments");
+    copy.focus();
+
+    let fallbackText;
+    let calls = 0;
+
+    document.execCommand = (command) => {
+      calls++;
+
+      assert.equal(command, "copy");
+      assert.equal(document.activeElement.tag, "textarea");
+
+      fallbackText = document.activeElement.value;
+      return true;
+    };
+
+    copy.click();
+    await flushPromises();
+
+    assert.equal(calls, 1);
+    assert.equal(
+      fallbackText,
+      JSON.stringify({ timezone: "America/New_York" }, null, 2),
+    );
+    assert.equal(document.activeElement, copy);
+    assert.equal(document.body.querySelector("textarea"), null);
+    assert.equal(copy.getAttribute("aria-label"), "Copied");
+  }
+});
+
+test("Clipboard failures announce an error and clean up the fallback", async () => {
+  navigator.clipboard.writeText = async () => {
+    throw new Error("Permission denied");
+  };
+
+  for (const throws of [false, true]) {
+    select(makeTool());
+    const copy = payloadCopy("tool-arguments");
+    copy.focus();
+
+    document.execCommand = () => {
+      if (throws) throw new Error("Copy unavailable");
+      return false;
+    };
+
+    copy.click();
+    await flushPromises();
+
+    assert.equal(copy.classList.contains("trace-copy-error"), true);
+    assert.equal(copy.classList.contains("trace-copy-success"), false);
+    assert.equal(copy.getAttribute("aria-label"), "Copy failed");
+    assert.equal(
+      payload("tool-arguments").querySelector(
+        ".trace-inspector-copy-announcement",
+      ).textContent,
+      "Copy failed.",
+    );
+    assert.equal(document.activeElement, copy);
+    assert.equal(document.body.querySelector("textarea"), null);
+  }
+});
+
+test("Repeated copy clicks share one pending clipboard operation", async () => {
+  select(makeTool());
+
+  let finish;
+  let calls = 0;
+
+  navigator.clipboard.writeText = () => {
+    calls++;
+
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  };
+
+  const copy = payloadCopy("tool-arguments");
+
+  copy.click();
+  copy.click();
+  assert.equal(calls, 1);
+
+  finish();
+  await flushPromises();
+  assert.equal(copy.getAttribute("aria-label"), "Copied");
+
+  copy.click();
+  assert.equal(calls, 2);
+
+  finish();
+  await flushPromises();
+});
+
+test("Copy success and failure confirmations expire after 1500 ms", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+
+  for (const succeeds of [true, false]) {
+    select(makeTool());
+
+    navigator.clipboard.writeText = async () => {
+      if (!succeeds) throw new Error("Permission denied");
+    };
+
+    document.execCommand = () => false;
+    const copy = payloadCopy("tool-arguments");
+
+    copy.click();
+    await flushPromises();
+
+    const label = succeeds ? "Copied" : "Copy failed";
+
+    assert.equal(copy.getAttribute("aria-label"), label);
+
+    t.mock.timers.tick(1499);
+    assert.equal(copy.getAttribute("aria-label"), label);
+
+    t.mock.timers.tick(1);
+    assert.equal(copy.getAttribute("aria-label"), "Copy complete payload");
+    assert.equal(copy.classList.contains("trace-copy-success"), false);
+    assert.equal(copy.classList.contains("trace-copy-error"), false);
+    assert.equal(
+      payload("tool-arguments").querySelector(
+        ".trace-inspector-copy-announcement",
+      ).textContent,
+      "",
+    );
+  }
+});
