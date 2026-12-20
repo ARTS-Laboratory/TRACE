@@ -336,8 +336,6 @@ function createInspectorInfoButton(key) {
 
   button.dataset.focusKey = `info:${key}`;
 
-  button.dataset.focusKey = `copy:${label}`;
-
   button.type = "button";
 
   button.className = "trace-inspector-info";
