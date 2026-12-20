@@ -1496,3 +1496,412 @@ test("Agent skill context uses terminal then start and preserves empty context",
   delete span.startEvent.data.skill_context;
   assert.equal(api.extractExecutionMetadata(span).skillContext, null);
 });
+
+// ============================================================
+// F. Inspector rendering and selection
+// ============================================================
+
+test("Completed models render ordered sections and their execution header", () => {
+  select(completeModel(makeModel()));
+
+  assert.deepEqual(sectionKeys(), [
+    "header",
+    "model-context",
+    "model-tokens",
+    "model-speed",
+    "model-timing",
+    "model-thinking",
+    "skill-context",
+    "execution-timing",
+    "execution-identity",
+    "raw-events",
+  ]);
+  assert.equal(
+    section("header").querySelector(".trace-inspector-type").textContent,
+    "Model iteration",
+  );
+  assert.equal(
+    section("header").querySelector("h3").textContent,
+    "Inference 1",
+  );
+  assert.equal(
+    section("header").querySelector(".trace-inspector-model-name").textContent,
+    "Nemotron",
+  );
+  assert.equal(sectionToggle("header"), null);
+  assert.equal(content().contains(empty()), false);
+});
+
+test("Completed tools render ordered sections and their tool title", () => {
+  select(completeTool(makeTool()));
+
+  assert.deepEqual(sectionKeys(), [
+    "header",
+    "tool-arguments",
+    "tool-result",
+    "skill-context",
+    "execution-timing",
+    "execution-identity",
+    "raw-events",
+  ]);
+  assert.equal(
+    section("header").querySelector(".trace-inspector-type").textContent,
+    "Tool execution",
+  );
+  assert.equal(section("header").querySelector("h3").textContent, "get_time");
+  assert.equal(
+    section("header").querySelector(".trace-inspector-model-name"),
+    null,
+  );
+});
+
+test("Agents show shared sections and add skill context only when recorded", () => {
+  select(makeSpan());
+  assert.deepEqual(sectionKeys(), [
+    "header",
+    "execution-timing",
+    "execution-identity",
+    "raw-events",
+  ]);
+  assert.equal(section("header").querySelector("h3").textContent, "GlorpCat");
+
+  select(
+    makeSpan({
+      name: "Research agent",
+      startEvent: makeEvent(1, "span_started", { skill_context: [] }),
+    }),
+  );
+  assert.equal(
+    section("header").querySelector("h3").textContent,
+    "Research agent",
+  );
+  assert.equal(
+    section("skill-context").querySelector(".trace-inspector-note").textContent,
+    "No active skills recorded.",
+  );
+});
+
+test("Switching execution types removes stale content and selects the new span", () => {
+  select(withThinking(completeModel(makeModel()), "Previous reasoning"));
+  const previousHeader = section("header");
+
+  select(completeTool(makeTool()));
+  assert.equal(api.getSelectedSpanId(), "tool-1");
+  assert.equal(previousHeader.isConnected, false);
+  assert.equal(section("model-thinking"), undefined);
+  assert.equal(content().textContent.includes("Previous reasoning"), false);
+  assert.equal(
+    payloadBox("tool-result").textContent,
+    JSON.stringify({ time: "12:00:01" }, null, 2),
+  );
+
+  select(makeModel({ spanId: "model-2", modelIteration: 2 }));
+  assert.equal(api.getSelectedSpanId(), "model-2");
+  assert.equal(section("tool-result"), undefined);
+  assert.equal(
+    section("header").querySelector("h3").textContent,
+    "Inference 2",
+  );
+  assert.equal(
+    content().querySelectorAll(".trace-inspector-section-controls").length,
+    1,
+  );
+});
+
+test("Execution status badges preserve every supported state", () => {
+  for (const status of [
+    "running",
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted",
+  ]) {
+    select(makeSpan({ status }));
+    const badge = section("header").querySelector(".trace-inspector-status");
+    assert.equal(badge.textContent, status);
+    assert.equal(badge.dataset.status, status);
+  }
+});
+
+test("Context rendering shows capacity, remaining tokens, and an accessible percentage", () => {
+  select(completeModel(makeModel()));
+  const context = section("model-context");
+
+  assert.equal(
+    context.querySelector(".trace-inspector-chart-percentage").textContent,
+    "12.50%",
+  );
+  assert.equal(
+    context.querySelector(".trace-inspector-chart-counts").textContent,
+    "4,096 / 32,768",
+  );
+  assert.equal(
+    context.querySelector(".trace-inspector-note").textContent,
+    "28,672 tokens remaining",
+  );
+  const bar = context.querySelector(".trace-inspector-chart-bar");
+  assert.equal(bar.getAttribute("role"), "progressbar");
+  assert.equal(bar.getAttribute("aria-valuenow"), "12.5");
+  assert.equal(
+    bar.querySelector(".trace-inspector-chart-segment").style.width,
+    "12.5%",
+  );
+});
+
+test("Token rendering shows formatted counts and cached versus uncached proportions", () => {
+  select(completeModel(makeModel()));
+  const tokens = section("model-tokens");
+
+  assert.deepEqual(
+    tokens
+      .querySelectorAll(".trace-inspector-metric-value")
+      .map((e) => e.textContent),
+    ["4,000", "96", "3,000", "1,000"],
+  );
+  assert.equal(
+    tokens.querySelector(".trace-inspector-cache-percentage").textContent,
+    "25.00%",
+  );
+  const bar = tokens.querySelector(".trace-inspector-chart-bar");
+  assert.equal(
+    bar.getAttribute("aria-label"),
+    "Prompt cache breakdown. Cached: 25.00%, Uncached: 75.00%",
+  );
+  assert.deepEqual(
+    bar
+      .querySelectorAll(".trace-inspector-chart-segment")
+      .map((e) => e.style.width),
+    ["25%", "75%"],
+  );
+});
+
+test("Invalid cache statistics show unavailable text and no proportional chart", () => {
+  const span = completeModel(makeModel());
+  span.terminalEvent.data.statistics.tokens.cached = 5000;
+  select(span);
+
+  const tokens = section("model-tokens");
+  assert.equal(
+    tokens.querySelector(".trace-inspector-cache-percentage").textContent,
+    "—",
+  );
+  assert.equal(tokens.querySelector(".trace-inspector-chart-bar"), null);
+  assert.equal(
+    tokens.querySelector(".trace-inspector-note").textContent,
+    "Prompt cache statistics are unavailable.",
+  );
+});
+
+test("Speed and timing render units and preserve zero loading time", () => {
+  select(completeModel(makeModel()));
+
+  assert.deepEqual(
+    section("model-speed")
+      .querySelectorAll(".trace-inspector-metric-value")
+      .map((e) => e.textContent),
+    ["1,000.00 tok/s", "48.00 tok/s"],
+  );
+  assert.match(section("model-timing").textContent, /Loading0 ms/);
+  assert.match(section("model-timing").textContent, /Thinking1\.000 s/);
+  assert.match(section("model-timing").textContent, /Generation2\.000 s/);
+  assert.match(section("model-timing").textContent, /Model total3\.000 s/);
+});
+
+test("Running model sections explain unavailable statistics and thinking", () => {
+  select(makeModel());
+
+  for (const [key, message] of [
+    ["model-context", "Context statistics are unavailable."],
+    ["model-tokens", "Token statistics are unavailable."],
+    ["model-speed", "Inference speed statistics are unavailable."],
+    ["model-timing", "Model timing statistics are unavailable."],
+    ["model-thinking", "No thinking blocks recorded."],
+  ]) {
+    assert.equal(
+      section(key).querySelector(".trace-inspector-note").textContent,
+      message,
+    );
+    assert.equal(
+      section(key).querySelector(".trace-inspector-chart-bar"),
+      null,
+    );
+  }
+});
+
+test("Tool results distinguish waiting, missing, and valid falsy payloads", () => {
+  select(makeTool());
+  assert.equal(
+    section("tool-result").querySelector(".trace-inspector-note").textContent,
+    "Waiting for tool result.",
+  );
+
+  select(
+    completeTool(makeTool(), { terminalEvent: makeEvent(4, "tool_finished") }),
+  );
+  assert.equal(
+    section("tool-result").querySelector(".trace-inspector-note").textContent,
+    "No tool result recorded.",
+  );
+
+  for (const result of [false, 0, ""]) {
+    select(
+      completeTool(makeTool(), {
+        terminalEvent: makeEvent(4, "tool_finished", { result }),
+      }),
+    );
+    assert.equal(
+      payloadBox("tool-result").textContent,
+      JSON.stringify(result, null, 2),
+    );
+    assert.equal(
+      section("tool-result").querySelector(".trace-inspector-note"),
+      null,
+    );
+  }
+});
+
+test("Structured arguments retain JSON formatting and render markup as text", () => {
+  const args = {
+    text: '<img src="x" onerror="alert(1)">',
+    count: 2,
+    enabled: false,
+    missing: null,
+  };
+  select(
+    makeTool({ startEvent: makeEvent(3, "tool_started", { arguments: args }) }),
+  );
+  const box = payloadBox("tool-arguments");
+
+  assert.equal(box.textContent, JSON.stringify(args, null, 2));
+  assert.equal(box.querySelector("img"), null);
+  assert.equal(box.querySelectorAll(".trace-json-key").length, 4);
+  assert.equal(
+    box.querySelector(".trace-json-string").textContent,
+    JSON.stringify(args.text),
+  );
+  assert.equal(box.querySelector(".trace-json-number").textContent, "2");
+  assert.equal(box.querySelector(".trace-json-boolean").textContent, "false");
+  assert.equal(box.querySelector(".trace-json-null").textContent, "null");
+});
+
+test("Thinking blocks render literal text with distinct ordered payloads", () => {
+  const blocks = ["<strong>First</strong>\nNext line", "Second"];
+  select(withThinking(makeModel(), ...blocks));
+
+  assert.deepEqual(
+    section("model-thinking")
+      .querySelectorAll(".trace-inspector-thinking-label")
+      .map((e) => e.textContent),
+    ["Thinking block 1", "Thinking block 2"],
+  );
+  blocks.forEach((text, index) => {
+    const box = payloadBox("model-thinking", `thinking-${index}`);
+    assert.equal(box.textContent, text);
+    assert.equal(box.querySelector("strong"), null);
+  });
+
+  select(withThinking(makeModel(), "Single block"));
+  assert.equal(
+    section("model-thinking").querySelector(".trace-inspector-thinking-label"),
+    null,
+  );
+  assert.equal(
+    payloadBox("model-thinking", "thinking-0").textContent,
+    "Single block",
+  );
+});
+
+test("Skill context rendering distinguishes unavailable, empty, and populated context", () => {
+  select(makeModel());
+  assert.equal(
+    section("skill-context").querySelector(".trace-inspector-note").textContent,
+    "Skill context is unavailable.",
+  );
+
+  select(withSkillContext(makeModel(), []));
+  assert.equal(
+    section("skill-context").querySelector(".trace-inspector-note").textContent,
+    "No active skills recorded.",
+  );
+  assert.equal(payload("skill-context"), undefined);
+
+  for (const skills of [
+    [{ name: "search" }],
+    [{ name: "search" }, { name: "read" }],
+  ]) {
+    select(withSkillContext(makeModel(), skills));
+    assert.equal(
+      section("skill-context").querySelector(".trace-inspector-skill-summary")
+        .textContent,
+      `${skills.length} recorded skill ${skills.length === 1 ? "entry" : "entries"}`,
+    );
+    assert.equal(
+      payloadBox("skill-context").textContent,
+      JSON.stringify(skills, null, 2),
+    );
+  }
+});
+
+test("Raw events render complete start, terminal, and related event payloads", () => {
+  const span = withThinking(completeModel(makeModel()), "Reasoning");
+  select(span);
+
+  for (const [key, event] of [
+    ["start", span.startEvent],
+    ["terminal", span.terminalEvent],
+    ["related", span.relatedEvents],
+  ]) {
+    assert.equal(
+      payloadBox("raw-events", key).textContent,
+      JSON.stringify(event, null, 2),
+    );
+  }
+
+  select(makeSpan());
+  assert.equal(payload("raw-events", "related"), undefined);
+  assert.deepEqual(
+    section("raw-events")
+      .querySelectorAll(".trace-inspector-note")
+      .map((e) => e.textContent),
+    ["Event not recorded.", "Event not recorded."],
+  );
+});
+
+test("Execution identity omits absent fields and timing formats recorded timestamps", () => {
+  select({ spanId: "minimal", spanType: "agent", status: "running" });
+  assert.deepEqual(
+    section("execution-identity")
+      .querySelectorAll(".trace-inspector-value")
+      .map((e) => e.textContent),
+    ["minimal"],
+  );
+  assert.deepEqual(
+    section("execution-timing")
+      .querySelectorAll(".trace-inspector-value")
+      .map((e) => e.textContent),
+    ["—", "—"],
+  );
+
+  select(completeTool(makeTool()));
+  assert.deepEqual(
+    section("execution-identity")
+      .querySelectorAll(".trace-inspector-value")
+      .map((e) => e.textContent),
+    [
+      "tool-1",
+      "agent-1",
+      "glorp-cat-agent",
+      "agent-1",
+      "job-1",
+      "1",
+      "101",
+      "call-1",
+    ],
+  );
+  assert.deepEqual(
+    section("execution-timing")
+      .querySelectorAll(".trace-inspector-value")
+      .map((e) => e.textContent),
+    ["2026-12-11 12:00:00.000000 UTC", "2026-12-11 12:00:01.000000 UTC"],
+  );
+});
