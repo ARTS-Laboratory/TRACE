@@ -2270,38 +2270,71 @@ test("Repeated copy clicks share one pending clipboard operation", async () => {
   await flushPromises();
 });
 
-test("Copy success and failure confirmations expire after 1500 ms", async (t) => {
-  t.mock.timers.enable(["setTimeout"]);
+test("Copy success and failure confirmations expire after 1500 ms", async () => {
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const timers = new Map();
+  let timerId = 0;
 
-  for (const succeeds of [true, false]) {
-    select(makeTool());
+  globalThis.setTimeout = (callback, delay = 0) => {
+    const id = ++timerId;
+    timers.set(id, { callback, dueAt: now + delay });
+    return id;
+  };
 
-    navigator.clipboard.writeText = async () => {
-      if (!succeeds) throw new Error("Permission denied");
-    };
+  globalThis.clearTimeout = (id) => {
+    timers.delete(id);
+  };
 
-    document.execCommand = () => false;
-    const copy = payloadCopy("tool-arguments");
+  function advance(ms) {
+    tick(ms);
 
-    copy.click();
-    await flushPromises();
+    for (const [id, timer] of [...timers]) {
+      if (timers.has(id) && timer.dueAt <= now) {
+        timers.delete(id);
+        timer.callback();
+      }
+    }
+  }
 
-    const label = succeeds ? "Copied" : "Copy failed";
+  try {
+    for (const succeeds of [true, false]) {
+      select(makeTool());
 
-    assert.equal(copy.getAttribute("aria-label"), label);
+      navigator.clipboard.writeText = async () => {
+        if (!succeeds) throw new Error("Permission denied");
+      };
 
-    t.mock.timers.tick(1499);
-    assert.equal(copy.getAttribute("aria-label"), label);
+      document.execCommand = () => false;
+      const copy = payloadCopy("tool-arguments");
 
-    t.mock.timers.tick(1);
-    assert.equal(copy.getAttribute("aria-label"), "Copy complete payload");
-    assert.equal(copy.classList.contains("trace-copy-success"), false);
-    assert.equal(copy.classList.contains("trace-copy-error"), false);
-    assert.equal(
-      payload("tool-arguments").querySelector(
-        ".trace-inspector-copy-announcement",
-      ).textContent,
-      "",
-    );
+      copy.click();
+      await flushPromises();
+
+      const label = succeeds ? "Copied" : "Copy failed";
+      assert.equal(copy.getAttribute("aria-label"), label);
+
+      advance(1499);
+      assert.equal(copy.getAttribute("aria-label"), label);
+
+      advance(1);
+      assert.equal(copy.getAttribute("aria-label"), "Copy complete payload");
+      assert.equal(copy.classList.contains("trace-copy-success"), false);
+      assert.equal(copy.classList.contains("trace-copy-error"), false);
+      assert.equal(
+        payload("tool-arguments").querySelector(
+          ".trace-inspector-copy-announcement",
+        ).textContent,
+        "",
+      );
+    }
+  } finally {
+    try {
+      api.closeSequenceInspector();
+    } finally {
+      globalThis.setTimeout = originalSetTimeout;
+      globalThis.clearTimeout = originalClearTimeout;
+      timers.clear();
+    }
   }
 });
