@@ -14,6 +14,7 @@ let initialized = false;
 let selectedSpanId = null;
 let selectionChangeHandler = null;
 let selectedMetadataSnapshot = null;
+const renderedInspectorSections = new Map();
 
 const DEFAULT_SECTION_STATES = {
   "Context usage": true,
@@ -482,6 +483,7 @@ export function clearInspectorSelection() {
 
   selectedSpanId = null;
   selectedMetadataSnapshot = null;
+  renderedInspectorSections.clear();
 
   if (inspectorContent && inspectorEmpty) {
     inspectorContent.replaceChildren(inspectorEmpty);
@@ -510,17 +512,19 @@ export function refreshInspectorSpan(span) {
 
   const snapshot = JSON.stringify(metadata);
 
-  // Ignore updates that do not affect
-  // the currently selected execution.
   if (snapshot === selectedMetadataSnapshot) {
     return false;
   }
 
   const previousScrollTop = inspectorContent.scrollTop;
 
-  renderInspectorSelection(span);
+  updateInspectorSections(metadata);
 
-  inspectorContent.scrollTop = previousScrollTop;
+  selectedMetadataSnapshot = snapshot;
+
+  if (inspectorContent.scrollTop !== previousScrollTop) {
+    inspectorContent.scrollTop = previousScrollTop;
+  }
 
   return true;
 }
@@ -825,7 +829,10 @@ function setInspectorSectionOpen(section, open) {
   if (!toggle || !body) return;
 
   open = Boolean(open);
-  hideInspectorTooltip();
+
+  if (inspectorTooltipAnchor && section.contains(inspectorTooltipAnchor)) {
+    hideInspectorTooltip();
+  }
 
   if (!open && body.contains(document.activeElement)) {
     toggle.focus({
@@ -921,7 +928,7 @@ function makeInspectorSectionCollapsible(section) {
   return section;
 }
 
-function createInspectorSectionControls(sections) {
+function createInspectorSectionControls() {
   const toolbar = document.createElement("div");
 
   toolbar.className = "trace-inspector-section-controls";
@@ -936,16 +943,24 @@ function createInspectorSectionControls(sections) {
   collapse.type = "button";
   collapse.textContent = "Collapse all";
 
-  expand.addEventListener("click", () => {
+  function setAllSections(open) {
+    hideInspectorTooltip();
+
+    const sections = inspectorContent.querySelectorAll(
+      ".trace-inspector-collapsible",
+    );
+
     for (const section of sections) {
-      setInspectorSectionOpen(section, true);
+      setInspectorSectionOpen(section, open);
     }
+  }
+
+  expand.addEventListener("click", () => {
+    setAllSections(true);
   });
 
   collapse.addEventListener("click", () => {
-    for (const section of sections) {
-      setInspectorSectionOpen(section, false);
-    }
+    setAllSections(false);
   });
 
   toolbar.append(expand, collapse);
@@ -1893,11 +1908,194 @@ function renderInspectorRawEvents(metadata) {
   return section;
 }
 
+// ============================================================
+// Selective inspector rendering
+// ============================================================
+
+function getInspectorSectionDefinitions(metadata) {
+  const { execution, identity, model, tool } = metadata;
+
+  const definitions = [];
+
+  function add(key, data, render, collapsible = true) {
+    definitions.push({
+      key,
+      snapshot: JSON.stringify(data),
+      render,
+      collapsible,
+    });
+  }
+
+  // Execution overview
+  add(
+    "header",
+    {
+      type: execution.type,
+      name: execution.name,
+      status: execution.status,
+      duration: execution.duration,
+      agentId: identity.agentId,
+      modelName: model?.name,
+      iteration: model?.iteration,
+      toolName: tool?.name,
+      toolElapsed: tool?.elapsed,
+    },
+    renderInspectorHeader,
+    false,
+  );
+
+  // Model-specific sections
+  if (model) {
+    add("model-context", model.context, renderModelContext);
+
+    add(
+      "model-tokens",
+      {
+        tokens: model.tokens,
+        cacheHitRate: model.cacheHitRate,
+      },
+      renderModelTokens,
+    );
+
+    add("model-speed", model.speed, renderModelSpeed);
+
+    add("model-timing", model.timing, renderModelTiming);
+
+    add("model-thinking", model.thinkingBlocks, renderModelThinking);
+  }
+
+  // Tool-specific sections
+  if (tool) {
+    add("tool-arguments", tool.arguments, renderToolArguments);
+
+    add(
+      "tool-result",
+      {
+        result: tool.result,
+        waiting: tool.result == null && execution.status === "running",
+      },
+      renderToolResult,
+    );
+  }
+
+  // Shared skill context
+  if (model || tool || metadata.skillContext !== null) {
+    add("skill-context", metadata.skillContext, renderInspectorSkillContext);
+  }
+
+  // Shared execution metadata
+  add(
+    "execution-timing",
+    {
+      startedAt: execution.startedAt,
+      endedAt: execution.endedAt,
+    },
+    renderInspectorTiming,
+  );
+
+  add("execution-identity", identity, renderInspectorIdentity);
+
+  add("raw-events", metadata.rawEvents, renderInspectorRawEvents);
+
+  return definitions;
+}
+
+function createTrackedInspectorSection(definition, metadata) {
+  let element = definition.render(metadata);
+
+  if (definition.collapsible) {
+    element = makeInspectorSectionCollapsible(element);
+  }
+
+  element.dataset.sectionKey = definition.key;
+
+  return {
+    key: definition.key,
+    snapshot: definition.snapshot,
+    element,
+  };
+}
+
+function updateInspectorSections(metadata) {
+  const definitions = getInspectorSectionDefinitions(metadata);
+
+  const desiredKeys = new Set(definitions.map((definition) => definition.key));
+
+  // Remove sections that are no longer applicable.
+  for (const [key, tracked] of renderedInspectorSections) {
+    if (desiredKeys.has(key)) continue;
+
+    if (
+      inspectorTooltipAnchor &&
+      tracked.element.contains(inspectorTooltipAnchor)
+    ) {
+      hideInspectorTooltip();
+    }
+
+    tracked.element.remove();
+
+    renderedInspectorSections.delete(key);
+  }
+
+  // Update changed sections and create new sections.
+  for (const definition of definitions) {
+    const existing = renderedInspectorSections.get(definition.key);
+
+    if (existing && existing.snapshot === definition.snapshot) {
+      continue;
+    }
+
+    const replacement = createTrackedInspectorSection(definition, metadata);
+
+    if (existing) {
+      if (
+        inspectorTooltipAnchor &&
+        existing.element.contains(inspectorTooltipAnchor)
+      ) {
+        hideInspectorTooltip();
+      }
+
+      existing.element.replaceWith(replacement.element);
+    }
+
+    renderedInspectorSections.set(definition.key, replacement);
+  }
+
+  // Keep sections in their intended display order.
+  const toolbar = inspectorContent.querySelector(
+    ".trace-inspector-section-controls",
+  );
+
+  const header = renderedInspectorSections.get("header")?.element;
+
+  if (header && inspectorContent.firstElementChild !== header) {
+    inspectorContent.prepend(header);
+  }
+
+  let previous = toolbar ?? header;
+
+  for (const definition of definitions) {
+    if (definition.key === "header") continue;
+
+    const element = renderedInspectorSections.get(definition.key).element;
+
+    if (previous.nextElementSibling !== element) {
+      previous.after(element);
+    }
+
+    previous = element;
+  }
+}
+
 function renderInspectorSelection(span) {
   if (!inspectorContent) return;
+
   hideInspectorTooltip();
 
+  renderedInspectorSections.clear();
+
   const metadata = extractExecutionMetadata(span);
+
   selectedMetadataSnapshot = metadata ? JSON.stringify(metadata) : null;
 
   if (!metadata) {
@@ -1908,39 +2106,21 @@ function renderInspectorSelection(span) {
     return;
   }
 
-  const sections = [renderInspectorHeader(metadata)];
+  const definitions = getInspectorSectionDefinitions(metadata);
 
-  if (metadata.model) {
-    sections.push(
-      renderModelContext(metadata),
-      renderModelTokens(metadata),
-      renderModelSpeed(metadata),
-      renderModelTiming(metadata),
-      renderModelThinking(metadata),
-    );
-  }
+  const sections = definitions.map((definition) => {
+    const tracked = createTrackedInspectorSection(definition, metadata);
 
-  if (metadata.tool) {
-    sections.push(renderToolArguments(metadata), renderToolResult(metadata));
-  }
+    renderedInspectorSections.set(definition.key, tracked);
 
-  if (metadata.model || metadata.tool || metadata.skillContext !== null) {
-    sections.push(renderInspectorSkillContext(metadata));
-  }
-
-  sections.push(
-    renderInspectorTiming(metadata),
-    renderInspectorIdentity(metadata),
-    renderInspectorRawEvents(metadata),
-  );
+    return tracked.element;
+  });
 
   const [header, ...details] = sections;
 
-  const collapsibleSections = details.map(makeInspectorSectionCollapsible);
+  const controls = createInspectorSectionControls();
 
-  const controls = createInspectorSectionControls(collapsibleSections);
-
-  inspectorContent.replaceChildren(header, controls, ...collapsibleSections);
+  inspectorContent.replaceChildren(header, controls, ...details);
 
   inspectorContent.scrollTop = 0;
 }
