@@ -175,6 +175,12 @@ class Element {
     this.listeners.set(k, f);
   }
 
+  removeEventListener(k, f) {
+    if (this.listeners.get(k) === f) {
+      this.listeners.delete(k);
+    }
+  }
+
   emit(k, extra = {}) {
     const event = {
       target: this,
