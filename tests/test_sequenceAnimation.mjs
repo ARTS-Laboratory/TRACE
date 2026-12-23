@@ -199,6 +199,12 @@ beforeEach(async () => {
       addEventListener() {},
       localStorage: storage,
       sessionStorage: storage,
+
+      removeEventListener(k, f) {
+        if (this.listeners.get(k) === f) {
+          this.listeners.delete(k);
+        }
+      },
     },
 
     performance: {
