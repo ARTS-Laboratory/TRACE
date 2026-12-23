@@ -12,6 +12,7 @@ class Element {
     this.listeners = new Map();
     this.hidden = true;
     this.scrollTop = this.scrollLeft = 0;
+    this.style = {};
   }
 
   setAttribute(k, v) {
@@ -110,6 +111,12 @@ class Element {
 
   addEventListener(k, f) {
     this.listeners.set(k, f);
+  }
+
+  removeEventListener(k, f) {
+    if (this.listeners.get(k) === f) {
+      this.listeners.delete(k);
+    }
   }
 
   click() {
