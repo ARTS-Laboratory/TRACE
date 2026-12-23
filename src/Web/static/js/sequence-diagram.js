@@ -11,6 +11,7 @@ import {
 } from "./sequence-inspector.js";
 
 import {
+  initializeSequenceNavigation,
   attachSequenceNavigation,
   detachSequenceNavigation,
   resetSequenceNavigation,
@@ -196,6 +197,7 @@ export function restoreSequenceSelection(savedState) {
 export function initializeSequenceWorkspace() {
   initializeSequenceFilters();
   initializeSequenceInspector(applyHighlighting);
+  initializeSequenceNavigation(canvas);
 
   sequenceSelect.addEventListener("change", () => {
     expandedAgents.clear();
