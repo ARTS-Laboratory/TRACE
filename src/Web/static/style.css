@@ -3004,6 +3004,18 @@ body.trace-open #trace-panel.trace-resizing {
   scrollbar-color: #707070 transparent;
 }
 
+.trace-sequence-svg {
+  display: block;
+
+  overflow: visible;
+
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  user-select: none;
+
+  transform-origin: 0 0;
+}
+
 /* =========================================
    TRACE — Execution Graphics
    Phase 5C.5.3

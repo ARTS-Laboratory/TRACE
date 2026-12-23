@@ -10,6 +10,12 @@ import {
   resetInspectorSectionPreferences,
 } from "./sequence-inspector.js";
 
+import {
+  attachSequenceNavigation,
+  detachSequenceNavigation,
+  resetSequenceNavigation,
+} from "./sequence-navigation.js";
+
 const workspace = document.getElementById("trace-workspace");
 const sequenceSelect = document.getElementById("trace-sequence-select");
 const sequenceStatus = document.getElementById("trace-sequence-status");
@@ -301,6 +307,8 @@ export function clearSequenceWorkspace() {
 
   expandedAgents.clear();
 
+  resetSequenceNavigation();
+
   canvas.scrollTop = 0;
   canvas.scrollLeft = 0;
 
@@ -383,6 +391,8 @@ function renderSelectedSequence() {
     closeSequenceInspector();
 
     resetInspectorSectionPreferences();
+
+    resetSequenceNavigation();
   }
 
   if (!sequence) {
@@ -440,6 +450,9 @@ function resetSequenceRenderer() {
   animationSequence = null;
 
   renderImmediately = true;
+
+  detachSequenceNavigation();
+
   canvas.replaceChildren();
 
   sequenceSVG = null;
@@ -494,6 +507,8 @@ function initializeSequenceRenderer(sequence) {
   );
 
   canvas.appendChild(sequenceSVG);
+
+  attachSequenceNavigation(sequenceSVG);
 
   renderedJobId = sequence.jobId;
   renderedConversationId = sequence.conversationId;
