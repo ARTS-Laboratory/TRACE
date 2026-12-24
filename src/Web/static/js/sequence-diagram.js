@@ -15,6 +15,7 @@ import {
   attachSequenceNavigation,
   detachSequenceNavigation,
   resetSequenceNavigation,
+  cancelSequenceNavigationInteraction,
 } from "./sequence-navigation.js";
 
 const workspace = document.getElementById("trace-workspace");
@@ -287,6 +288,8 @@ export function showSequenceWorkspace() {
 }
 
 export function hideSequenceWorkspace() {
+  cancelSequenceNavigationInteraction();
+
   workspace.hidden = true;
 
   setFilterDropdownOpen(false);

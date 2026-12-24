@@ -54,9 +54,9 @@ export function attachSequenceNavigation(svg) {
 }
 
 export function detachSequenceNavigation() {
-  navigationSVG = null;
+  cancelSequenceNavigationInteraction();
 
-  stopInertialPanning();
+  navigationSVG = null;
 
   updateNavigationControls();
 }
@@ -72,7 +72,7 @@ function applyNavigationTransform() {
 }
 
 export function resetSequenceNavigation() {
-  stopInertialPanning();
+  cancelSequenceNavigationInteraction();
 
   navigationState.scale = NAVIGATION_CONFIG.defaultScale;
   navigationState.translateX = 0;
@@ -236,6 +236,7 @@ function handleNavigationPointerDown(event) {
 
   activePointer = {
     pointerId: event.pointerId,
+    captureTarget,
 
     startX: event.clientX,
     startY: event.clientY,
@@ -498,4 +499,31 @@ export function fitSequenceToViewport() {
   applyNavigationTransform();
 
   updateNavigationControls();
+}
+
+export function cancelSequenceNavigationInteraction() {
+  stopInertialPanning();
+
+  const pointer = activePointer;
+  activePointer = null;
+
+  navigationViewport?.classList.remove("is-panning");
+
+  if (pointer?.captureTarget?.hasPointerCapture?.(pointer.pointerId)) {
+    try {
+      pointer.captureTarget.releasePointerCapture(pointer.pointerId);
+    } catch {
+      // Pointer capture may already have been released.
+    }
+  }
+
+  if (pointer?.dragging) {
+    suppressNextClick = true;
+
+    window.setTimeout(() => {
+      suppressNextClick = false;
+    }, 0);
+  } else {
+    suppressNextClick = false;
+  }
 }
