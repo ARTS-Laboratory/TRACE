@@ -2853,7 +2853,7 @@ body.trace-maximized #trace-toggle {
   min-width: 0;
   min-height: 0;
 
-  overflow: auto;
+  overflow: hidden;
 }
 
 #trace-sequence-empty {
@@ -2989,19 +2989,6 @@ body.trace-open #trace-panel.trace-resizing {
 .trace-sequence-expandable:focus-visible rect {
   stroke: #ddd;
   stroke-width: 1.5px;
-}
-
-/* Sequence canvas scrollbar */
-
-#trace-sequence-canvas {
-  scrollbar-width: thin;
-  scrollbar-color: #555 transparent;
-
-  overscroll-behavior: contain;
-}
-
-#trace-sequence-canvas:hover {
-  scrollbar-color: #707070 transparent;
 }
 
 .trace-sequence-svg {
@@ -4774,4 +4761,84 @@ body.trace-open #trace-panel.trace-resizing {
 #trace-sequence-canvas.is-panning,
 #trace-sequence-canvas.is-panning * {
   cursor: grabbing !important;
+}
+
+/* TRACE — Sequence Navigation */
+
+#trace-navigation-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+
+  gap: 12px;
+  padding: 9px 12px;
+
+  background: #292929;
+  border-top: 1px solid #444;
+}
+
+.trace-navigation-zoom,
+.trace-navigation-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+#trace-navigation-zoom-level {
+  min-width: 48px;
+
+  color: #ccc;
+  font: 0.8rem monospace;
+  text-align: center;
+}
+
+#trace-navigation-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+
+  min-width: 32px;
+  min-height: 32px;
+
+  padding: 5px 9px;
+
+  color: #ccc;
+  background: #303030;
+
+  border: 1px solid #555;
+  border-radius: 6px;
+
+  font: inherit;
+  font-size: 0.8rem;
+
+  cursor: pointer;
+}
+
+#trace-navigation-toolbar button:hover:not(:disabled) {
+  color: #fff;
+  background: #3a3a3a;
+  border-color: #777;
+}
+
+#trace-navigation-toolbar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+#trace-navigation-toolbar button:focus-visible {
+  outline: 2px solid #8399b8;
+  outline-offset: 2px;
+}
+
+#trace-navigation-toolbar button svg {
+  width: 15px;
+  height: 15px;
+}
+
+@media (max-width: 480px) {
+  #trace-navigation-toolbar {
+    flex-wrap: wrap;
+  }
 }

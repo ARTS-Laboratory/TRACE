@@ -10,6 +10,16 @@ const NAVIGATION_CONFIG = {
 let navigationSVG = null;
 let navigationViewport = null;
 
+const zoomIndicator = document.getElementById("trace-navigation-zoom-level");
+
+const zoomInButton = document.getElementById("trace-navigation-zoom-in");
+
+const zoomOutButton = document.getElementById("trace-navigation-zoom-out");
+
+const fitButton = document.getElementById("trace-navigation-fit");
+
+const resetButton = document.getElementById("trace-navigation-reset");
+
 const navigationState = {
   scale: NAVIGATION_CONFIG.defaultScale,
   translateX: 0,
@@ -39,10 +49,16 @@ export function attachSequenceNavigation(svg) {
   navigationSVG = svg;
 
   applyNavigationTransform();
+
+  updateNavigationControls();
 }
 
 export function detachSequenceNavigation() {
   navigationSVG = null;
+
+  stopInertialPanning();
+
+  updateNavigationControls();
 }
 
 function applyNavigationTransform() {
@@ -51,14 +67,20 @@ function applyNavigationTransform() {
   const { scale, translateX, translateY } = navigationState;
 
   navigationSVG.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+
+  updateNavigationControls();
 }
 
 export function resetSequenceNavigation() {
+  stopInertialPanning();
+
   navigationState.scale = NAVIGATION_CONFIG.defaultScale;
   navigationState.translateX = 0;
   navigationState.translateY = 0;
 
   applyNavigationTransform();
+
+  updateNavigationControls();
 }
 
 export function getSequenceNavigationState() {
@@ -162,6 +184,18 @@ export function initializeSequenceNavigation(viewport) {
     handleNavigationClickCapture,
     true,
   );
+
+  zoomInButton?.addEventListener("click", () => {
+    zoomSequenceBy(NAVIGATION_CONFIG.zoomStep);
+  });
+
+  zoomOutButton?.addEventListener("click", () => {
+    zoomSequenceBy(1 / NAVIGATION_CONFIG.zoomStep);
+  });
+
+  fitButton?.addEventListener("click", fitSequenceToViewport);
+
+  resetButton?.addEventListener("click", resetSequenceNavigation);
 }
 
 function handleNavigationWheel(event) {
@@ -171,9 +205,8 @@ function handleNavigationWheel(event) {
 
   const bounds = navigationViewport.getBoundingClientRect();
 
-  const x = event.clientX - bounds.left + navigationViewport.scrollLeft;
-
-  const y = event.clientY - bounds.top + navigationViewport.scrollTop;
+  const x = event.clientX - bounds.left;
+  const y = event.clientY - bounds.top;
 
   let delta = event.deltaY;
 
@@ -386,4 +419,83 @@ function startInertialPanning(velocityX, velocityY) {
   }
 
   inertialFrame = requestAnimationFrame(animate);
+}
+
+function updateNavigationControls() {
+  const hasDiagram = navigationSVG !== null;
+
+  for (const button of [zoomInButton, zoomOutButton, fitButton, resetButton]) {
+    if (button) {
+      button.disabled = !hasDiagram;
+    }
+  }
+
+  if (zoomIndicator) {
+    zoomIndicator.textContent = `${Math.round(navigationState.scale * 100)}%`;
+  }
+
+  if (zoomInButton) {
+    zoomInButton.disabled =
+      !hasDiagram || navigationState.scale >= NAVIGATION_CONFIG.maximumScale;
+  }
+
+  if (zoomOutButton) {
+    zoomOutButton.disabled =
+      !hasDiagram || navigationState.scale <= NAVIGATION_CONFIG.minimumScale;
+  }
+}
+
+function zoomSequenceBy(factor) {
+  if (!navigationViewport) return;
+
+  const x = navigationViewport.clientWidth / 2;
+  const y = navigationViewport.clientHeight / 2;
+
+  zoomSequenceAt(factor, x, y);
+}
+
+export function fitSequenceToViewport() {
+  stopInertialPanning();
+
+  if (!navigationSVG || !navigationViewport) return;
+
+  const diagramWidth = Number(navigationSVG.getAttribute("width"));
+
+  const diagramHeight = Number(navigationSVG.getAttribute("height"));
+
+  if (
+    !Number.isFinite(diagramWidth) ||
+    !Number.isFinite(diagramHeight) ||
+    diagramWidth <= 0 ||
+    diagramHeight <= 0
+  ) {
+    return;
+  }
+
+  const padding = 20;
+
+  const availableWidth = navigationViewport.clientWidth - padding * 2;
+
+  const availableHeight = navigationViewport.clientHeight - padding * 2;
+
+  if (availableWidth <= 0 || availableHeight <= 0) {
+    return;
+  }
+
+  const scale = Math.max(
+    NAVIGATION_CONFIG.minimumScale,
+    Math.min(1, availableWidth / diagramWidth, availableHeight / diagramHeight),
+  );
+
+  navigationState.scale = scale;
+
+  navigationState.translateX =
+    (navigationViewport.clientWidth - diagramWidth * scale) / 2;
+
+  navigationState.translateY =
+    (navigationViewport.clientHeight - diagramHeight * scale) / 2;
+
+  applyNavigationTransform();
+
+  updateNavigationControls();
 }
