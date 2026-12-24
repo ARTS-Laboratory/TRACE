@@ -72,6 +72,9 @@ class Element {
     return {
       contains: (c) => values().has(c),
       add: (c) => toggle(c, true),
+      remove: (...classes) => {
+        classes.forEach((c) => toggle(c, false));
+      },
       toggle,
     };
   }
