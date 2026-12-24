@@ -26,8 +26,8 @@ let inertialVelocityY = 0;
 const PAN_CONFIG = {
   dragThreshold: 4,
 
-  velocitySmoothing: 0.7,
-  maximumVelocity: 3,
+  velocitySmoothing: 0.75,
+  maximumVelocity: 7,
 
   friction: 0.92,
   velocityThreshold: 0.02,
@@ -300,14 +300,6 @@ function finishNavigationPointer(event, completed = false) {
     }, 0);
 
     startInertialPanning(pointer.velocityX, pointer.velocityY);
-
-    console.log("[TRACE] Pan released:", {
-      dragging: pointer.dragging,
-      velocityX: pointer.velocityX,
-      velocityY: pointer.velocityY,
-      speed: Math.hypot(pointer.velocityX, pointer.velocityY),
-      reducedMotion: prefersReducedMotion(),
-    });
   }
 }
 
@@ -365,11 +357,6 @@ function startInertialPanning(velocityX, velocityY) {
   ) {
     return;
   }
-
-  console.log("[TRACE] Momentum started:", {
-    velocityX: inertialVelocityX,
-    velocityY: inertialVelocityY,
-  });
 
   let previousTime = performance.now();
 
