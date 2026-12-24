@@ -72,6 +72,14 @@ class Element {
     return {
       contains: (c) => values().has(c),
       add: (c) => toggle(c, true),
+      remove: (c) => {
+        const classes = (this.getAttribute("class") ?? "")
+          .split(/\s+/)
+          .filter(Boolean)
+          .filter((name) => name !== c);
+
+        this.setAttribute("class", classes.join(" "));
+      },
       toggle,
     };
   }
