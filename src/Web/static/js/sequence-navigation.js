@@ -300,6 +300,14 @@ function finishNavigationPointer(event, completed = false) {
     }, 0);
 
     startInertialPanning(pointer.velocityX, pointer.velocityY);
+
+    console.log("[TRACE] Pan released:", {
+      dragging: pointer.dragging,
+      velocityX: pointer.velocityX,
+      velocityY: pointer.velocityY,
+      speed: Math.hypot(pointer.velocityX, pointer.velocityY),
+      reducedMotion: prefersReducedMotion(),
+    });
   }
 }
 
@@ -357,6 +365,11 @@ function startInertialPanning(velocityX, velocityY) {
   ) {
     return;
   }
+
+  console.log("[TRACE] Momentum started:", {
+    velocityX: inertialVelocityX,
+    velocityY: inertialVelocityY,
+  });
 
   let previousTime = performance.now();
 
