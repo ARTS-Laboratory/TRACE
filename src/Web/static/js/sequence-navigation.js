@@ -18,9 +18,21 @@ const navigationState = {
 
 let activePointer = null;
 let suppressNextClick = false;
+let inertialFrame = null;
+
+let inertialVelocityX = 0;
+let inertialVelocityY = 0;
 
 const PAN_CONFIG = {
   dragThreshold: 4,
+
+  velocitySmoothing: 0.7,
+  maximumVelocity: 3,
+
+  friction: 0.92,
+  velocityThreshold: 0.02,
+
+  maximumFrameTime: 32,
 };
 
 export function attachSequenceNavigation(svg) {
@@ -54,6 +66,7 @@ export function getSequenceNavigationState() {
 }
 
 export function zoomSequenceAt(factor, x, y) {
+  stopInertialPanning();
   if (!navigationSVG) return;
 
   if (!Number.isFinite(factor) || factor <= 0) return;
@@ -180,6 +193,8 @@ function handleNavigationPointerDown(event) {
 
   if (activePointer) return;
 
+  stopInertialPanning();
+
   const captureTarget =
     event.target instanceof Element &&
     typeof event.target.setPointerCapture === "function"
@@ -188,10 +203,18 @@ function handleNavigationPointerDown(event) {
 
   activePointer = {
     pointerId: event.pointerId,
+
     startX: event.clientX,
     startY: event.clientY,
+
     lastX: event.clientX,
     lastY: event.clientY,
+
+    lastMoveTime: performance.now(),
+
+    velocityX: 0,
+    velocityY: 0,
+
     dragging: false,
   };
 
@@ -218,17 +241,42 @@ function handleNavigationPointerMove(event) {
     }
 
     pointer.dragging = true;
+
     navigationViewport.classList.add("is-panning");
   }
 
   const deltaX = event.clientX - pointer.lastX;
   const deltaY = event.clientY - pointer.lastY;
 
+  const now = performance.now();
+
+  const elapsed = Math.max(1, now - pointer.lastMoveTime);
+
+  const instantVelocityX = deltaX / elapsed;
+  const instantVelocityY = deltaY / elapsed;
+
+  pointer.velocityX =
+    pointer.velocityX * (1 - PAN_CONFIG.velocitySmoothing) +
+    Math.max(
+      -PAN_CONFIG.maximumVelocity,
+      Math.min(PAN_CONFIG.maximumVelocity, instantVelocityX),
+    ) *
+      PAN_CONFIG.velocitySmoothing;
+
+  pointer.velocityY =
+    pointer.velocityY * (1 - PAN_CONFIG.velocitySmoothing) +
+    Math.max(
+      -PAN_CONFIG.maximumVelocity,
+      Math.min(PAN_CONFIG.maximumVelocity, instantVelocityY),
+    ) *
+      PAN_CONFIG.velocitySmoothing;
+
   navigationState.translateX += deltaX;
   navigationState.translateY += deltaY;
 
   pointer.lastX = event.clientX;
   pointer.lastY = event.clientY;
+  pointer.lastMoveTime = now;
 
   applyNavigationTransform();
 }
@@ -238,18 +286,20 @@ function finishNavigationPointer(event, completed = false) {
     return;
   }
 
-  const wasDragging = activePointer.dragging;
+  const pointer = activePointer;
 
   activePointer = null;
 
   navigationViewport.classList.remove("is-panning");
 
-  if (completed && wasDragging) {
+  if (completed && pointer.dragging) {
     suppressNextClick = true;
 
     window.setTimeout(() => {
       suppressNextClick = false;
     }, 0);
+
+    startInertialPanning(pointer.velocityX, pointer.velocityY);
   }
 }
 
@@ -274,4 +324,66 @@ function handleNavigationClickCapture(event) {
 
   event.preventDefault();
   event.stopImmediatePropagation();
+}
+
+function stopInertialPanning() {
+  if (inertialFrame !== null) {
+    cancelAnimationFrame(inertialFrame);
+    inertialFrame = null;
+  }
+
+  inertialVelocityX = 0;
+  inertialVelocityY = 0;
+}
+
+function prefersReducedMotion() {
+  return (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function startInertialPanning(velocityX, velocityY) {
+  stopInertialPanning();
+
+  if (prefersReducedMotion()) return;
+
+  inertialVelocityX = velocityX;
+  inertialVelocityY = velocityY;
+
+  if (
+    Math.hypot(inertialVelocityX, inertialVelocityY) <=
+    PAN_CONFIG.velocityThreshold
+  ) {
+    return;
+  }
+
+  let previousTime = performance.now();
+
+  function animate(now) {
+    const elapsed = Math.min(now - previousTime, PAN_CONFIG.maximumFrameTime);
+
+    previousTime = now;
+
+    navigationState.translateX += inertialVelocityX * elapsed;
+    navigationState.translateY += inertialVelocityY * elapsed;
+
+    const decay = Math.pow(PAN_CONFIG.friction, elapsed / 16);
+
+    inertialVelocityX *= decay;
+    inertialVelocityY *= decay;
+
+    applyNavigationTransform();
+
+    if (
+      Math.hypot(inertialVelocityX, inertialVelocityY) >
+      PAN_CONFIG.velocityThreshold
+    ) {
+      inertialFrame = requestAnimationFrame(animate);
+    } else {
+      stopInertialPanning();
+    }
+  }
+
+  inertialFrame = requestAnimationFrame(animate);
 }
