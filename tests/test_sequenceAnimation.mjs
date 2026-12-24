@@ -30,11 +30,29 @@ class Element {
   }
 
   get classList() {
+    const values = () =>
+      new Set((this.getAttribute("class") ?? "").split(/\s+/).filter(Boolean));
+
+    const toggle = (name, force) => {
+      const classes = values();
+      const enabled = force ?? !classes.has(name);
+
+      if (enabled) {
+        classes.add(name);
+      } else {
+        classes.delete(name);
+      }
+
+      this.setAttribute("class", [...classes].join(" "));
+
+      return enabled;
+    };
+
     return {
-      contains: (c) =>
-        (this.getAttribute("class") ?? "").split(" ").includes(c),
-      add: (c) =>
-        this.setAttribute("class", `${this.getAttribute("class") ?? ""} ${c}`),
+      contains: (name) => values().has(name),
+      add: (...names) => names.forEach((name) => toggle(name, true)),
+      remove: (...names) => names.forEach((name) => toggle(name, false)),
+      toggle,
     };
   }
 

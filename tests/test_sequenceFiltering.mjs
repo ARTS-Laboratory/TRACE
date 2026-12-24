@@ -58,24 +58,21 @@ class Element {
     const values = () =>
       new Set((this.getAttribute("class") ?? "").split(/\s+/).filter(Boolean));
 
+    const toggle = (c, force) => {
+      const s = values();
+      const on = force ?? !s.has(c);
+
+      on ? s.add(c) : s.delete(c);
+
+      this.className = [...s].join(" ");
+
+      return on;
+    };
+
     return {
-      contains: (name) => values().has(name),
-
-      add: (...names) => {
-        const classes = values();
-
-        names.forEach((name) => classes.add(name));
-
-        this.setAttribute("class", [...classes].join(" "));
-      },
-
-      remove: (...names) => {
-        const classes = values();
-
-        names.forEach((name) => classes.delete(name));
-
-        this.setAttribute("class", [...classes].join(" "));
-      },
+      contains: (c) => values().has(c),
+      add: (c) => toggle(c, true),
+      toggle,
     };
   }
 
