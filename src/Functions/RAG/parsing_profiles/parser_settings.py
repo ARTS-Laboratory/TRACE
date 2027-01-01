@@ -8,7 +8,7 @@ from docling.datamodel.pipeline_options import (
     LayoutOptions,
     RapidOcrOptions,
     TableFormerMode,
-    TableStructureOptions,
+    TableStructureV2Options,
     ThreadedPdfPipelineOptions,
     granite_picture_description,
 )
@@ -40,7 +40,7 @@ doclingProfiles: dict[profileNames, doclingPipelineOptions] = {
         layoutBatchSize=1,
         doTableStructures=True,
         tableAccurateMode=True,
-        tableDoCellMatching=True,
+        tableDoCellMatching=False,
         generatePageImage=False,
         generatePictureImages=True,
         useDoclingLayout=False,
@@ -60,7 +60,7 @@ doclingProfiles: dict[profileNames, doclingPipelineOptions] = {
         forceFullPageOCR=False,
         doTableStructures=True,
         tableAccurateMode=True,
-        tableDoCellMatching=True,
+        tableDoCellMatching=False,
         generatePictureImages=True,
         generatePageImage=False,
         useDoclingLayout=True,
@@ -106,7 +106,7 @@ def doclingSettings(profile: doclingPipelineOptions) -> ThreadedPdfPipelineOptio
     # Tables
     options.do_table_structure = profile.doTableStructures
     options.table_batch_size = profile.tableBatchSize
-    options.table_structure_options = TableStructureOptions(
+    options.table_structure_options = TableStructureV2Options(
         do_cell_matching=profile.tableDoCellMatching,
         mode=(
             TableFormerMode.ACCURATE
