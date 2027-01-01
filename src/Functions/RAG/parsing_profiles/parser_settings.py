@@ -98,7 +98,7 @@ def doclingSettings(profile: doclingPipelineOptions) -> ThreadedPdfPipelineOptio
 
     # Layout
     options.layout_batch_size = profile.layoutBatchSize
-    if profile.useEgretLargeLayout:
+    if profile.useDoclingLayout:
         options.layout_options = LayoutOptions(model_spec=LAYOUT)
 
     # Tables
