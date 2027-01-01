@@ -254,13 +254,6 @@ services:
     volumes:
       - ./src/Data:/app/Data:ro
       - ./src/Data/output:/app/Data/output:rw
-      - type: bind
-        source: ./docker/marker/fonts/GoNotoCurrent-Regular.ttf
-        target: /usr/local/lib/python3.12/site-packages/static/fonts/GoNotoCurrent-Regular.ttf
-        read_only: true
-        bind:
-          create_host_path: false
-
 
     profiles:
     - optional  
