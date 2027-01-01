@@ -184,11 +184,11 @@ def pdf_router(pdfs):
                 or stats["max image coverage"] >= 70
             )
         ):
-            result["parsing profile"] = "marker"  # doclingScannedOCR
+            result["parsing profile"] = "doclingScannedOCR"  # doclingScannedOCR
             routed_pdf.append(
                 {
                     "file_path": result["file_path"],
-                    "parsing profile": "marker",
+                    "parsing profile": "doclingScannedOCR",
                 }
             )
 
@@ -199,23 +199,23 @@ def pdf_router(pdfs):
             or stats["technical evidence"]
             and visual_complex
         ):
-            result["parsing profile"] = "marker"
+            result["parsing profile"] = "doclingOCR"
             routed_pdf.append(
-                {"file_path": result["file_path"], "parsing profile": "marker"}
+                {"file_path": result["file_path"], "parsing profile": "doclingOCR"}
             )
 
         # Raster-containing document where selective OCR may be useful
         elif raster_complex:
-            result["parsing profile"] = "marker"  # doclingOCR
+            result["parsing profile"] = "doclingOCR"  # doclingOCR
             routed_pdf.append(
-                {"file_path": result["file_path"], "parsing profile": "marker"}
+                {"file_path": result["file_path"], "parsing profile": "doclingOCR"}
             )
 
         # Ordinary / simple native document
         else:
-            result["parsing profile"] = "marker"  # doclingNative
+            result["parsing profile"] = "doclingNative"  # doclingNative
             routed_pdf.append(
-                {"file_path": result["file_path"], "parsing profile": "marker"}
+                {"file_path": result["file_path"], "parsing profile": "doclingNative"}
             )
 
     return routed_pdf

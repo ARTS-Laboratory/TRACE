@@ -1,48 +1,51 @@
 from dataclasses import dataclass
 from enum import Enum
 
+
 class profileNames(str, Enum):
-        doclingOCR = "doclingOCR"
-        doclingScannedOCR = "doclingScannedOCR"
-        doclingNative = "doclingNative"
-        marker = "marker"
+    doclingOCR = "doclingOCR"
+    doclingScannedOCR = "doclingScannedOCR"
+    doclingNative = "doclingNative"
+    marker = "marker"
+
 
 @dataclass(frozen=True)
 class doclingPipelineOptions:
-        name: profileNames
+    name: profileNames
 
-        #image / visual assets 
-        imageScale : float = 1.0
-        generatePictureImages : bool = False
-        generatePageImage : bool = False
-        
-        #bum ahh OCR
-        doOCR : bool = False
-        forceFullPageOCR : bool = False
-        ocrBatchSize : int = 4
-        ocrEngine : str = "easyocr"
+    # image / visual assets
+    imageScale: float = 1.0
+    generatePictureImages: bool = False
+    generatePageImage: bool = False
 
-        #layout
-        layoutBatchSize : int = 4
-        useEgretLargeLayout : bool = False
+    # bum ahh OCR
+    doOCR: bool = False
+    forceFullPageOCR: bool = False
+    ocrBatchSize: int = 4
+    ocrEngine: str = "easyocr"
 
-        #tables
-        doTableStructures : bool = False
-        tableDoCellMatching : bool = False
-        tableAccurateMode : bool = False
-        tableBatchSize : int = 4
+    # layout
+    layoutBatchSize: int = 4
+    useDoclingLayout: bool = False
 
-        #enrichments
-        doFormulaEnrichment : bool = False
-        doPictureDescriptions : bool = False
-        pictureDescriptionPrompt : str = None
+    # tables
+    doTableStructures: bool = False
+    tableDoCellMatching: bool = False
+    tableAccurateMode: bool = False
+    tableBatchSize: int = 4
 
-        #Hardware/Threading
-        acceleratorDevice : str = "cuda"
-        numberOfThreads : int = 4
+    # enrichments
+    doFormulaEnrichment: bool = False
+    doPictureDescriptions: bool = False
+    pictureDescriptionPrompt: str = None
 
-        #safety/plugins
-        allowExternalPlugins : bool = True
+    # Hardware/Threading
+    acceleratorDevice: str = "cuda"
+    numberOfThreads: int = 4
+
+    # safety/plugins
+    allowExternalPlugins: bool = True
+
 
 @dataclass(frozen=True)
 class markerPipelineOptions:
@@ -60,5 +63,3 @@ class markerPipelineOptions:
     mode: str = "balanced"
 
     llmService: str | None = None
-
-

@@ -2,7 +2,7 @@ from docling.datamodel.accelerator_options import (
     AcceleratorDevice,
     AcceleratorOptions,
 )
-from docling.datamodel.layout_model_specs import DOCLING_LAYOUT_EGRET_LARGE
+from docling.datamodel.layout_model_specs import DOCLING_LAYOUT_HERON as LAYOUT
 from docling.datamodel.pipeline_options import (
     EasyOcrOptions,
     LayoutOptions,
@@ -22,6 +22,7 @@ doclingProfiles: dict[profileNames, doclingPipelineOptions] = {
     profileNames.doclingNative: doclingPipelineOptions(
         name=profileNames.doclingNative,
         doOCR=True,
+        ocrEngine="RapidOCR",
         doTableStructures=True,
         tableAccurateMode=False,
         generatePageImage=False,
@@ -33,6 +34,7 @@ doclingProfiles: dict[profileNames, doclingPipelineOptions] = {
     profileNames.doclingScannedOCR: doclingPipelineOptions(
         name=profileNames.doclingScannedOCR,
         doOCR=True,
+        ocrEngine="RapidOCR",
         forceFullPageOCR=True,
         ocrBatchSize=1,
         layoutBatchSize=1,
@@ -40,7 +42,7 @@ doclingProfiles: dict[profileNames, doclingPipelineOptions] = {
         tableAccurateMode=True,
         generatePageImage=False,
         generatePictureImages=True,
-        useEgretLargeLayout=False,
+        useDoclingLayout=False,
         imageScale=1.1,
         numberOfThreads=2,
         doPictureDescriptions=False,
@@ -53,12 +55,13 @@ doclingProfiles: dict[profileNames, doclingPipelineOptions] = {
     profileNames.doclingOCR: doclingPipelineOptions(
         name=profileNames.doclingOCR,
         doOCR=True,
+        ocrEngine="RapidOCR",
         forceFullPageOCR=False,
         doTableStructures=True,
         tableAccurateMode=True,
         generatePictureImages=True,
         generatePageImage=False,
-        useEgretLargeLayout=False,
+        useDoclingLayout=True,
         imageScale=1.25,
         doPictureDescriptions=False,
         pictureDescriptionPrompt=(
@@ -96,7 +99,7 @@ def doclingSettings(profile: doclingPipelineOptions) -> ThreadedPdfPipelineOptio
     # Layout
     options.layout_batch_size = profile.layoutBatchSize
     if profile.useEgretLargeLayout:
-        options.layout_options = LayoutOptions(model_spec=DOCLING_LAYOUT_EGRET_LARGE)
+        options.layout_options = LayoutOptions(model_spec=LAYOUT)
 
     # Tables
     options.do_table_structure = profile.doTableStructures
