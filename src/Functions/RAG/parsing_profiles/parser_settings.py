@@ -8,7 +8,7 @@ from docling.datamodel.pipeline_options import (
     LayoutOptions,
     RapidOcrOptions,
     TableFormerMode,
-    TableStructureV2Options,
+    TableStructureOptions,
     ThreadedPdfPipelineOptions,
     granite_picture_description,
 )
@@ -106,7 +106,7 @@ def doclingSettings(profile: doclingPipelineOptions) -> ThreadedPdfPipelineOptio
     # Tables
     options.do_table_structure = profile.doTableStructures
     options.table_batch_size = profile.tableBatchSize
-    options.table_structure_options = TableStructureV2Options(
+    options.table_structure_options = TableStructureOptions(
         do_cell_matching=profile.tableDoCellMatching,
         mode=(
             TableFormerMode.ACCURATE
