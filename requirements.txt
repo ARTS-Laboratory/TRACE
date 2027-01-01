@@ -24,7 +24,7 @@ requests
 chromadb
 qdrant-client
 fastembed
-docling
+docling == 2.159.2
 easyocr
 sentence-transformers
 pymupdf
