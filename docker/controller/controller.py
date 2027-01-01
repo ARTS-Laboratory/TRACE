@@ -79,31 +79,45 @@ def healthy(url):
 def ensure_running(group):
     spec = GROUPS[group]
     state = STATE[group]
-    with state["lock"]:
-        if not healthy(spec["url"]):
-            LOG.info("Starting %s", group)
 
-            if group == "parsing":
-                gateway("surya", "start")
-                surya_deadline = time.monotonic() + spec["startup"]
-                while not healthy("http://surya:8000/health"):
-                    if time.monotonic() >= surya_deadline:
-                        raise TimeoutError("surya did not become healthy")
-                    time.sleep(2)
-                gateway("marker", "start")
-            else:
-                gateway("media", "start")
+    with state["lock"]:
+        # Keep partially started services under lifecycle management.
+        # If startup fails, the reaper can eventually clean them up.
+        state["managed"] = True
+        state["idle_since"] = time.monotonic()
+
+        if group == "parsing":
+            services = (
+                ("surya", "http://surya:8000/health"),
+                ("marker", "http://marker:8002/health"),
+            )
+        else:
+            services = ((spec["target"], spec["url"]),)
+
+        # Start only services that are not already healthy.
+        for service, health_url in services:
+            if healthy(health_url):
+                continue
+
+            LOG.info("Starting %s for %s group", service, group)
+            gateway(service, "start")
+
             deadline = time.monotonic() + spec["startup"]
-            while time.monotonic() < deadline:
-                if healthy(spec["url"]):
-                    break
+
+            while not healthy(health_url):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"{service} did not become healthy")
                 time.sleep(2)
-            else:
-                raise TimeoutError(f"{group} did not become healthy")
+
+        # Confirm the entire group is healthy before issuing a lease.
+        if not all(healthy(url) for _, url in services):
+            raise RuntimeError(f"Not all services in {group} group are healthy")
+
         lease = uuid.uuid4().hex
         state["leases"][lease] = time.monotonic() + LEASE_SECONDS
         state["idle_since"] = None
         state["managed"] = True
+
         return lease
 
 
