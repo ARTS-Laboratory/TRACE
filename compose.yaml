@@ -252,11 +252,18 @@ services:
       SURYA_MAX_TOKENS_FULL_PAGE: '8192'
 
     volumes:
-    - ./src/Data:/app/Data:ro
-    - ./src/Data/output:/app/Data/output:rw
+      - ./src/Data:/app/Data:ro
+      - ./src/Data/output:/app/Data/output:rw
+      - type: bind
+        source: ./docker/marker/fonts/GoNotoCurrent-Regular.ttf
+        target: /usr/local/lib/python3.12/site-packages/static/fonts/GoNotoCurrent-Regular.ttf
+        read_only: true
+        bind:
+          create_host_path: false
+
 
     profiles:
-    - optional
+    - optional  
 
     ports:
     - 127.0.0.1:8002:8002
