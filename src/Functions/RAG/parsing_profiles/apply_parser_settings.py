@@ -1,5 +1,6 @@
 from docling.datamodel.base_models import InputFormat
 from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.pipeline.vlm_pipeline import VlmPipeline
 
 from Functions.RAG.parsing_profiles.parser_settings import (
     doclingProfiles,
@@ -7,11 +8,23 @@ from Functions.RAG.parsing_profiles.parser_settings import (
 )
 from Functions.RAG.parsing_profiles.parsing_profiles import (
     doclingPipelineOptions,
+    doclingVLMPipelineOptions,
     profileNames,
 )
 
 
-def buildDoclingConverterSettings(profile: doclingPipelineOptions) -> DocumentConverter:
+def buildDoclingConverterSettings(
+    profile: (doclingPipelineOptions | doclingVLMPipelineOptions),
+) -> DocumentConverter:
+    if isinstance(profile, doclingVLMPipelineOptions):
+        return DocumentConverter(
+            format_options={
+                InputFormat.PDF: PdfFormatOption(
+                    pipeline_cls=VlmPipeline, pipeline_options=doclingSettings(profile)
+                )
+            }
+        )
+
     return DocumentConverter(
         format_options={
             InputFormat.PDF: PdfFormatOption(pipeline_options=doclingSettings(profile))
