@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 from docling.datamodel.layout_model_specs import (
@@ -88,7 +88,7 @@ class doclingPipelineOptions(doclingBaseOptions):
 
     # Layout options
     use_docling_layout: bool = False
-    model_spec: LayoutModelConfig = DOCLING_LAYOUT_HERON
+    model_spec: LayoutModelConfig = field(default_factory=lambda: DOCLING_LAYOUT_HERON)
     layout_batch_size: int = 4
 
 
