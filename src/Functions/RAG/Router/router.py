@@ -184,11 +184,11 @@ def pdf_router(pdfs):
                 or stats["max image coverage"] >= 70
             )
         ):
-            result["parsing profile"] = "doclingOCRVLM_500M"  # doclingScannedOCR
+            result["parsing profile"] = "doclingOCRVLM_2B"  # doclingScannedOCR
             routed_pdf.append(
                 {
                     "file_path": result["file_path"],
-                    "parsing profile": "doclingOCRVLM_500M",
+                    "parsing profile": "doclingOCRVLM_2B",
                 }
             )
 
@@ -199,31 +199,31 @@ def pdf_router(pdfs):
             or stats["technical evidence"]
             and visual_complex
         ):
-            result["parsing profile"] = "doclingOCRVLM_500M"
+            result["parsing profile"] = "doclingOCRVLM_2B"
             routed_pdf.append(
                 {
                     "file_path": result["file_path"],
-                    "parsing profile": "doclingOCRVLM_500M",
+                    "parsing profile": "doclingOCRVLM_2B",
                 }
             )
 
         # Raster-containing document where selective OCR may be useful
         elif raster_complex:
-            result["parsing profile"] = "doclingOCRVLM_500M"  # doclingOCR
+            result["parsing profile"] = "doclingOCRVLM_2B"  # doclingOCR
             routed_pdf.append(
                 {
                     "file_path": result["file_path"],
-                    "parsing profile": "doclingOCRVLM_500M",
+                    "parsing profile": "doclingOCRVLM_2B",
                 }
             )
 
         # Ordinary / simple native document
         else:
-            result["parsing profile"] = "doclingOCRVLM_500M"  # doclingNative
+            result["parsing profile"] = "doclingOCRVLM_2B"  # doclingNative
             routed_pdf.append(
                 {
                     "file_path": result["file_path"],
-                    "parsing profile": "doclingOCRVLM_500M",
+                    "parsing profile": "doclingOCRVLM_2B",
                 }
             )
 
