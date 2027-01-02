@@ -36,8 +36,9 @@ def docling_chunking(docling_summary: list[dict]) -> list[dict]:
 
             file_path = file["file_path"]
             json_path = file["json_path"]
+            file_name = file_path.name
 
-            logger.info(f"Chunking {file_path.name}")
+            logger.info(f"Chunking {file_name}")
 
             document = rehydrate_docling_json(docling_json=json_path)
             document_id = generate_sha256_id(source_path=file_path)
@@ -45,6 +46,7 @@ def docling_chunking(docling_summary: list[dict]) -> list[dict]:
 
             chunking_result = chunk(
                 document=document,
+                file_name=file_name,
                 document_id=document_id,
                 chunker=chunking_Objects["chunker"],
                 tokenizer=chunking_Objects["tokenizer"],

@@ -94,6 +94,7 @@ def rehydrate_docling_json(docling_json: Path) -> DoclingDocument:
 
 def chunk(
     document: DoclingDocument,
+    file_name: str,
     document_id: str,
     chunker: HybridChunker,
     tokenizer: HuggingFaceTokenizer,
@@ -120,7 +121,7 @@ def chunk(
         token_count = tokenizer.count_tokens(chunk_contextualized)
         headings = chunk.meta.headings if chunk.meta.headings else []
         origin = getattr(chunk.meta, "origin", None)
-        file_name = origin.filename if origin and origin.filename else None
+        # file_name = origin.filename if origin and origin.filename else None
         mime_type = origin.mimetype if origin and origin.mimetype else None
 
         for item in chunk.meta.doc_items:
