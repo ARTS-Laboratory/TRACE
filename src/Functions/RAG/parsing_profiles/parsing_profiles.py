@@ -12,7 +12,8 @@ from docling_core.types.doc import PictureClassificationLabel
 
 
 class profileNames(str, Enum):
-    doclingOCRVLM = "doclingOCRVLM"
+    doclingOCRVLM_500M = "doclingOCRVLM_500M"
+    doclingOCRVLM_2B = "doclingOCRVLM_2B"
     doclingOCR = "doclingOCR"
     doclingScannedOCR = "doclingScannedOCR"
     doclingNative = "doclingNative"

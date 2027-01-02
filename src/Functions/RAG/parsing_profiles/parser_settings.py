@@ -68,8 +68,11 @@ doclingProfiles: dict[
         image_scale=1.25,
         do_picture_description=False,
     ),
-    profileNames.doclingOCRVLM: doclingVLMPipelineOptions(
-        name=profileNames.doclingOCRVLM,
+    profileNames.doclingOCRVLM_500M: doclingVLMPipelineOptions(
+        name=profileNames.doclingOCRVLM_500M,
+    ),
+    profileNames.doclingOCRVLM_2B: doclingVLMPipelineOptions(
+        name=profileNames.doclingOCRVLM_2B, vlm_preset="granite_docling_v2_2b"
     ),
 }
 

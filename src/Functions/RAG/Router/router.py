@@ -184,11 +184,11 @@ def pdf_router(pdfs):
                 or stats["max image coverage"] >= 70
             )
         ):
-            result["parsing profile"] = "doclingScannedOCR"  # doclingScannedOCR
+            result["parsing profile"] = "doclingOCRVLM_500M"  # doclingScannedOCR
             routed_pdf.append(
                 {
                     "file_path": result["file_path"],
-                    "parsing profile": "doclingScannedOCR",
+                    "parsing profile": "doclingOCRVLM_500M",
                 }
             )
 
@@ -199,23 +199,32 @@ def pdf_router(pdfs):
             or stats["technical evidence"]
             and visual_complex
         ):
-            result["parsing profile"] = "doclingOCR"
+            result["parsing profile"] = "doclingOCRVLM_500M"
             routed_pdf.append(
-                {"file_path": result["file_path"], "parsing profile": "doclingOCR"}
+                {
+                    "file_path": result["file_path"],
+                    "parsing profile": "doclingOCRVLM_500M",
+                }
             )
 
         # Raster-containing document where selective OCR may be useful
         elif raster_complex:
-            result["parsing profile"] = "doclingOCR"  # doclingOCR
+            result["parsing profile"] = "doclingOCRVLM_500M"  # doclingOCR
             routed_pdf.append(
-                {"file_path": result["file_path"], "parsing profile": "doclingOCR"}
+                {
+                    "file_path": result["file_path"],
+                    "parsing profile": "doclingOCRVLM_500M",
+                }
             )
 
         # Ordinary / simple native document
         else:
-            result["parsing profile"] = "doclingNative"  # doclingNative
+            result["parsing profile"] = "doclingOCRVLM_500M"  # doclingNative
             routed_pdf.append(
-                {"file_path": result["file_path"], "parsing profile": "doclingNative"}
+                {
+                    "file_path": result["file_path"],
+                    "parsing profile": "doclingOCRVLM_500M",
+                }
             )
 
     return routed_pdf
