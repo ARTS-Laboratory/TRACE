@@ -96,6 +96,7 @@ class doclingPipelineOptions(doclingBaseOptions):
 @dataclass(frozen=True)
 class doclingVLMPipelineOptions(doclingBaseOptions):
     generate_page_images: bool = True
+    image_scale: float = 2.0
 
     vlm_preset: str = "granite_docling_v2_500m"
 
